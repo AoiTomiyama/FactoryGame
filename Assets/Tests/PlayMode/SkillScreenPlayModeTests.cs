@@ -40,6 +40,7 @@ public sealed class SkillScreenPlayModeTests : FactoryPlayModeScope
         var rotation = cursor.transform.rotation; cursor.RotatePlacement(); Assert.That(cursor.transform.rotation,Is.EqualTo(rotation));
         Assert.That(camera.SetFirstPerson(true),Is.False);
         Assert.That(screen.IsNodeVisible("basic-research")); Assert.That(screen.IsNodeVisible("extraction-speed-1"),Is.False);
+        Assert.That(screen.NodeButton("basic-research").transform.Find("Tier").gameObject.activeSelf, Is.False);
         Assert.That(screen.NodeButton("basic-research").colors.normalColor,Is.EqualTo(hud.SelectedTabColor));
         screen.Select("basic-research"); game.Wallet.TryReserveExpense(95,out var held);
         Assert.That(screen.Details.Interactable,Is.False); Assert.That(screen.IsNodeVisible("basic-research"));
@@ -47,6 +48,15 @@ public sealed class SkillScreenPlayModeTests : FactoryPlayModeScope
         held.TryCancel(); screen.PurchaseButton.onClick.Invoke();
         Assert.That(game.Skills.IsOwned("basic-research"));
         Assert.That(screen.IsNodeVisible("extraction-speed-1"));
+        Assert.That(screen.NodeButton("basic-research").transform.Find("State").gameObject.activeSelf, Is.True);
+        foreach (var (uid, icon) in new[] { ("extraction-speed-1", "Extraction"), ("crafter-input-1", "Crafting"),
+                     ("export-transfer-1", "Transport"), ("storage-capacity-1", "Storage") })
+        {
+            var node = screen.NodeButton(uid).transform;
+            Assert.That(node.Find("CategoryIcon").GetComponent<Image>().sprite.name, Is.EqualTo(icon));
+            Assert.That(node.Find("Tier").GetComponent<Text>().text, Is.EqualTo("I"));
+            Assert.That(node.Find("State").gameObject.activeSelf, Is.False);
+        }
         Assert.That(screen.IsNodeVisible("basic-extraction-1"), Is.False);
         Assert.That(screen.IsNodeVisible("industrial-extraction-1"), Is.False);
         Assert.That(screen.IsNodeVisible(TerrainClearingApplication.SkillUid),Is.False);
@@ -57,6 +67,7 @@ public sealed class SkillScreenPlayModeTests : FactoryPlayModeScope
         Assert.That(screen.NodeButton("extraction-speed-1").colors.normalColor, Is.EqualTo(hud.SelectedTabColor));
         screen.PurchaseButton.onClick.Invoke();
         Assert.That(screen.IsNodeVisible("extraction-speed-2"));
+        Assert.That(screen.NodeButton("extraction-speed-2").transform.Find("Tier").GetComponent<Text>().text, Is.EqualTo("II"));
         foreach (var requirement in game.Deliveries.Catalog.Stages.Take(2).SelectMany(stage => stage.Requirements))
         {
             var missing = requirement.Amount - game.Deliveries.Current.Count(requirement.Resource);
@@ -111,7 +122,19 @@ public sealed class SkillScreenPlayModeTests : FactoryPlayModeScope
             game.Wallet.TryReserveIncome(1,out var extra); extra.TryCommit(); await UniTask.DelayFrame(2);
             Assert.That(Vector2.Distance(position,screen.TreeScroll.content.anchoredPosition),Is.LessThan(1),"balance refresh preserves scroll");
             foreach(var button in screen.NodeButtons.Values.Where(b => b.gameObject.activeSelf))
+            {
                 Assert.That(((RectTransform)button.transform).rect.size,Is.EqualTo(new Vector2(40,40)));
+                foreach (var graphic in button.GetComponentsInChildren<Graphic>().Where(g => g.transform != button.transform))
+                {
+                    Assert.That(graphic.raycastTarget, Is.False);
+                    Assert.That(Inside((RectTransform)button.transform, graphic.rectTransform), Is.True, graphic.name);
+                    if (graphic is Text label)
+                    {
+                        Assert.That(label.preferredWidth, Is.LessThanOrEqualTo(label.rectTransform.rect.width + 1), label.text);
+                        Assert.That(label.preferredHeight, Is.LessThanOrEqualTo(label.rectTransform.rect.height + 1), label.text);
+                    }
+                }
+            }
         }
         screen.CloseButton.onClick.Invoke();
         Assert.That(screen.IsOpen,Is.False); Assert.That(screen.BlocksGameplayInput);

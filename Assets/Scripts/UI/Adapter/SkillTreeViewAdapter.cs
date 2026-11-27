@@ -12,7 +12,7 @@ public sealed class SkillTreeViewAdapter : IDisposable
     private readonly HudLayoutAdapter _theme;
     private readonly Action<string> _select;
     private readonly Dictionary<string,Button> _buttons = new();
-    private readonly Dictionary<string,Text> _marks = new();
+    private readonly Dictionary<string,HudSkillNodeAdapter> _nodeViews = new();
     private readonly Dictionary<string,Image> _links = new();
     private readonly Dictionary<string,List<SkillNodeDomain>> _children = new();
     private readonly Dictionary<string,float> _lanes = new();
@@ -59,18 +59,15 @@ public sealed class SkillTreeViewAdapter : IDisposable
                 var uid = node.Uid;
                 button = UnityEngine.Object.Instantiate(_theme.SkillRow,_root);
                 button.name = "SkillNode_" + uid;
-                var label = button.GetComponentInChildren<Text>(true); label.gameObject.SetActive(false);
                 button.onClick.AddListener(() => _select(uid)); _buttons.Add(uid,button);
-                var mark = new GameObject("State",typeof(RectTransform),typeof(CanvasRenderer),typeof(Text)).GetComponent<Text>();
-                mark.transform.SetParent(button.transform,false); mark.font = _theme.Font; mark.fontSize = 18;
-                mark.alignment = TextAnchor.MiddleCenter; mark.color = Color.white; mark.raycastTarget = false;
-                mark.rectTransform.anchorMin = Vector2.zero; mark.rectTransform.anchorMax = Vector2.one; mark.rectTransform.sizeDelta = Vector2.zero;
-                _marks.Add(uid,mark);
+                var view = button.GetComponent<HudSkillNodeAdapter>();
+                view.Configure(state.Category, state.Tier, _theme.Font);
+                _nodeViews.Add(uid, view);
             }
             if (!button.gameObject.activeSelf) button.gameObject.SetActive(true);
             button.interactable = true;
             _theme.StyleButton(button,state.Highlighted);
-            _marks[node.Uid].text = state.Owned ? (_theme.Font.HasCharacter('✓') ? "✓" : "●") : state.Highlighted ? "+" : "";
+            _nodeViews[node.Uid].SetOwned(state.Owned);
         }
         foreach (var link in _links.Values) link.gameObject.SetActive(false);
         var ids = visible.Select(s => s.Node.Uid).ToHashSet();
@@ -165,6 +162,6 @@ public sealed class SkillTreeViewAdapter : IDisposable
         foreach (var button in _buttons.Values) if (button != null) UnityEngine.Object.Destroy(button.gameObject);
         foreach (var link in _links.Values) if (link != null) UnityEngine.Object.Destroy(link.gameObject);
         if (_selection != null) UnityEngine.Object.Destroy(_selection.gameObject);
-        _buttons.Clear(); _links.Clear();
+        _buttons.Clear(); _nodeViews.Clear(); _links.Clear();
     }
 }
