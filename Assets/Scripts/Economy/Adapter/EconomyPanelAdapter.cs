@@ -232,7 +232,20 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
     private void RefreshPlacement()
     {
         if (_placer == null) return;
-        _placement.text = _placer.PreviewText.Replace(_placer.SelectedType.ToString(), SelectButtonBuilderAdapter.PlacementLabel(_placer.SelectedType)) + (string.IsNullOrEmpty(_placer.PlacementNotice) ? "" : "\n" + _placer.PlacementNotice);
+        var text = _placer.PreviewText.Replace(_placer.SelectedType.ToString(), SelectButtonBuilderAdapter.PlacementLabel(_placer.SelectedType));
+        var costs = _placer.PreviewMaterialCosts();
+        if (costs.Count != 0)
+        {
+            text += "\n" + string.Join("・", costs.Select(cost =>
+            {
+                var name = layout.Resources.GetResourceByType(cost.Resource).ResourceName;
+                var available = _placer.ConstructionStock.Available(cost.Resource);
+                var quantity = $"{name} {available}/{cost.Amount}";
+                return available < cost.Amount ? $"<color=#FFD269>! {quantity}</color>" : quantity;
+            }));
+        }
+        if (!string.IsNullOrEmpty(_placer.PlacementNotice)) text += "\n" + _placer.PlacementNotice;
+        if (_placement.text != text) _placement.text = text;
     }
     private void LateUpdate()
     {

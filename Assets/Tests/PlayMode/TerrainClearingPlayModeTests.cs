@@ -75,7 +75,7 @@ public sealed class TerrainClearingPlayModeTests : FactoryPlayModeScope
             new[] { AssetDatabase.LoadAssetAtPath<CellDatabaseDefinition>("Assets/Scripts/ScriptableObject/GeneralCellDB.asset") });
         var resources = AssetDatabase.LoadAssetAtPath<ResourceDefinition>("Assets/Scripts/ScriptableObject/ResourceDB.asset");
         var prices = AssetDatabase.LoadAssetAtPath<CurrencyEconomyDefinition>("Assets/Scripts/ScriptableObject/CurrencyEconomy.asset").CreateCatalog();
-        placer.Configure(_wallet,prices,new ConstructionStockApplication(resources.GetAllResources().Select(r => r.ResourceTypeDomain)),resources);
+        placer.Configure(_wallet,prices,new ConstructionStockApplication(resources.GetAllResources().Select(r => r.ResourceTypeDomain)));
         placer.ConfigureClearing(_clearing);
         yield return null;
         placer.SelectClearing(); placer.SetPlacementEnabled(true); placer.SelectGrid(wood.gameObject); placer.PointerBegin();

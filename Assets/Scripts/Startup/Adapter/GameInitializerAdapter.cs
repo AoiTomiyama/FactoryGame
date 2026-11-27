@@ -325,7 +325,7 @@ public sealed class GameInitializerAdapter : MonoBehaviour
 
     private void ConfigureGameplayEndpoints(SingularityCellAdapter core, IEnumerable<CellBaseAdapter> cells)
     {
-        placer.Configure(Wallet, Prices, ConstructionStock, resources);
+        placer.Configure(Wallet, Prices, ConstructionStock);
         placer.ConfigureClearing(new TerrainClearingAdapter(field, (EmptyCellAdapter)placer.FieldPrefab(CellTypeDomain.Empty),
             initialLayout.CreateClearingRules(), Wallet, () => Skills.IsOwned(TerrainClearingApplication.SkillUid)));
         core.Configure(Deliveries);

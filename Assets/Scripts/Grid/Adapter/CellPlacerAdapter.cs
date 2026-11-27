@@ -56,7 +56,6 @@ public class CellPlacerAdapter : MonoBehaviour
     }
     private CurrencyWalletApplication _wallet;
     private ConstructionStockApplication _stock;
-    private ResourceDefinition _resources;
     public ConstructionStockApplication ConstructionStock => _stock;
     public bool IsPlacementTransactionActive => _placing;
     public CellBaseAdapter FieldPrefab(CellTypeDomain type)
@@ -75,12 +74,12 @@ public class CellPlacerAdapter : MonoBehaviour
     public EquipmentPlacementApplication.Result LastPlacementResult { get; private set; }
 
     public void Configure(CurrencyWalletApplication wallet, CurrencyPriceCatalogDomain prices,
-        ConstructionStockApplication stock, ResourceDefinition resources)
+        ConstructionStockApplication stock)
     {
         if (_placing) throw new InvalidOperationException("Cannot configure placement during a transaction.");
         _prices = prices;
         _wallet = wallet;
-        _stock = stock; _resources = resources;
+        _stock = stock;
         _placement = new EquipmentPlacementApplication(wallet, prices, stock);
     }
 
@@ -703,29 +702,24 @@ public class CellPlacerAdapter : MonoBehaviour
             }
             if (_selectedType == CellTypeDomain.Empty) return PreviewCount > 0 ? $"撤去予定 {PreviewCount}個 / 無料・返金なし" : "撤去 / 無料・返金なし";
             if (_prices == null || !_prices.TryGetPlacementAmount(_selectedType, 1, out var unit)) return "設置価格が無効です";
-            if (PreviewCount == 0) return $"{_selectedType} 単価 {unit}" + MaterialCostText;
+            if (PreviewCount == 0) return $"{_selectedType} 単価 {unit}";
             return $"{_selectedType} 設置予定 {PreviewCount}個 / 費用 {PreviewCost}" +
-                (PreviewCost > (_wallet?.Current.AvailableBalance ?? 0) ? " / 残高不足で途中停止" : "") + MaterialCostText;
+                (PreviewCost > (_wallet?.Current.AvailableBalance ?? 0) ? " / 残高不足で途中停止" : "");
         }
     }
-    private string MaterialCostText
+    internal IReadOnlyList<ResourceCostDomain> PreviewMaterialCosts()
     {
-        get
-        {
-            if (_stock == null || !_prices.TryGetMaterialCosts(_selectedType, Math.Max(1, PreviewCount), out var costs)) return "";
-            if (_routeChanges.Count != 0)
-                costs = _selectedRangeCells.Where(item => item.placeholder.activeSelf).SelectMany(item =>
-                    _placement.TryQuote(PlacementPriceType(item.cell), ReplacedType(item.cell), out _, out var quoted)
-                        ? quoted : Array.Empty<ResourceCostDomain>())
-                    .GroupBy(item => item.Resource).Select(group => new ResourceCostDomain(group.Key, group.Sum(item => item.Amount))).ToArray();
-            if (costs.Count == 0) return "";
-            return "\n" + string.Join("・", costs.Select(cost =>
-            {
-                var label = _resources.GetResourceByType(cost.Resource).ResourceName;
-                var missing = Math.Max(0, cost.Amount - _stock.Available(cost.Resource));
-                return $"{label} {cost.Amount}" + (missing > 0 ? $"（不足{missing}）" : "");
-            }));
-        }
+        if (_prices == null || _clearingMode) return Array.Empty<ResourceCostDomain>();
+        var count = PreviewCount;
+        if (_dragging && count == 0) return Array.Empty<ResourceCostDomain>();
+        // 既設の配線を置き換えるときは、確定時と同じ差額を素材ごとに合算する。
+        if (_routeChanges.Count != 0)
+            return _selectedRangeCells.Where(item => item.placeholder.activeSelf).SelectMany(item =>
+                _placement.TryQuote(PlacementPriceType(item.cell), ReplacedType(item.cell), out _, out var quoted)
+                    ? quoted : Array.Empty<ResourceCostDomain>())
+                .GroupBy(item => item.Resource).Select(group => new ResourceCostDomain(group.Key, group.Sum(item => item.Amount))).ToArray();
+        return _prices.TryGetMaterialCosts(_selectedType, Math.Max(1, count), out var costs)
+            ? costs : Array.Empty<ResourceCostDomain>();
     }
     public string FailureText => LastPlacementResult switch
     {

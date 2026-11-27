@@ -134,6 +134,13 @@ public sealed class ResourceExpansionHudPlayModeTests : FactoryPlayModeScope
     private static async UniTask VerifyHud()
     {
         var panel = Object.FindAnyObjectByType<EconomyPanelAdapter>();
+        var game = TestScenes.Find<GameInitializerAdapter>();
+        var stock = game.ConstructionStock;
+        Assert.That(stock.TryReserveDeposit(ResourceTypeDomain.Plank, 1234567890, out var planks), Is.True);
+        Assert.That(planks.TryCommit(), Is.True);
+        Assert.That(game.Prices.TryGetMaterialCosts(CellTypeDomain.AdvancedCrafter, 1, out var costs), Is.True);
+        var plankCost = costs.Single(c => c.Resource == ResourceTypeDomain.Plank).Amount;
+        var ironCost = costs.Single(c => c.Resource == ResourceTypeDomain.IronIngot).Amount;
         var layout = Object.FindAnyObjectByType<HudLayoutAdapter>();
         var canvas = layout.GetComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
         canvas.GetComponent<CanvasScaler>().enabled = false;
@@ -147,7 +154,8 @@ public sealed class ResourceExpansionHudPlayModeTests : FactoryPlayModeScope
             panel.ShowPage(0); await UniTask.DelayFrame(5);
             Object.FindAnyObjectByType<CellPlacerAdapter>().SetSelectedCellType(CellTypeDomain.AdvancedCrafter);
             await UniTask.DelayFrame(4); Canvas.ForceUpdateCanvases();
-            Assert.That(panel.PlacementText,Does.Contain("板材").And.Contain("鉄インゴット").And.Contain("不足2"));
+            Assert.That(panel.PlacementText, Does.Contain($"板材 1234567890/{plankCost}")
+                .And.Contain($"<color=#FFD269>! 鉄インゴット 0/{ironCost}</color>").And.Not.Contain("! 板材"));
             Assert.That(bar.PlacementInfo.preferredHeight,Is.LessThanOrEqualTo(bar.PlacementInfo.rectTransform.rect.height+1));
             var menu = layout.GetComponentsInChildren<CellSelectButtonUIAdapter>(true).Single(b => b.name == "ExtractorWoodSubMenuButton");
             var choices = layout.GetComponentsInChildren<CellSelectButtonUIAdapter>(true).Where(b => b.name.EndsWith("Choice")).ToArray();
