@@ -96,8 +96,33 @@ public static class EquipmentPlacementAssertions
                     var arrow = Get<GameObject>(placer, "_placeholderCell").transform.Find("Model/PlacementDirectionMarker");
                     Require(arrow != null && arrow.gameObject.activeInHierarchy && arrow.forward == placer.transform.forward,
                         $"extractor preview points toward the source {type} {turn}");
+                    Require(arrow.parent.Find("ExtractionSourceMarker") != null, $"source marker saved for {type}");
                 }
             }
+            var sourceSite = TestScenes.ExtractorSite(ResourceTypeDomain.Wood);
+            var anchor = grid.GetCell(sourceSite.X, sourceSite.Z);
+            placer.SetSelectedCellType(CellTypeDomain.ExtractorWood);
+            placer.transform.rotation = Quaternion.Euler(0, sourceSite.Yaw, 0);
+            placer.SelectGrid(anchor.gameObject);
+            var sourceMarker = Get<GameObject>(placer, "_placeholderCell").transform.Find("Model/ExtractionSourceMarker");
+            var sourceCenter = anchor.transform.position + placer.transform.forward;
+            Require(sourceMarker.gameObject.activeInHierarchy && Vector3.Distance(sourceMarker.position, sourceCenter + Vector3.up * .54f) < .01f,
+                "matching source is marked on the tile the arrow points to");
+            Require(placer.PlacementNotice.Length == 0, "matching source has no warning");
+            placer.PointerBegin(); placer.PointerDrag();
+            Require(!sourceMarker.gameObject.activeInHierarchy &&
+                UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)
+                    .Any(t => t.name == "ExtractionSourceMarker" && Vector3.Distance(t.position, sourceMarker.position) < .01f),
+                "drag displays the source from the range preview");
+            placer.CancelPlacementPreview();
+            placer.SetPlacementEnabled(false);
+            Require(!sourceMarker.gameObject.activeInHierarchy && placer.PlacementNotice.Length == 0, "closing placement hides the marker and warning");
+            placer.SetPlacementEnabled(true);
+            placer.SetSelectedCellType(CellTypeDomain.ExtractorWood);
+            placer.transform.rotation = Quaternion.Euler(0, 180, 0);
+            placer.SelectGrid(strip.gameObject);
+            Require(!Get<GameObject>(placer, "_placeholderCell").transform.Find("Model/ExtractionSourceMarker").gameObject.activeSelf &&
+                placer.PlacementNotice.Contains("採取元"), "missing source warns before payment");
             Place(placer, grid.GetCell(testX, testZ), CellTypeDomain.ExtractorWood, 180);
             Require(wallet.Current.Balance == 80 && placer.LastPlacedCount == 1 && placer.LastPlacementCost == 20,
                 "extractor charged once");
@@ -105,6 +130,8 @@ public static class EquipmentPlacementAssertions
             Require(Get<CellBaseAdapter>(placer, "_selectedCell") == grid.GetCell(testX, testZ) &&
                 Get<CellBaseAdapter>(CellStatusViewAdapter.Instance, "_selectedCell") == grid.GetCell(testX, testZ), "cursor and status select new cell");
             var placed = grid.GetCell(testX, testZ);
+            Require(CellStatusViewAdapter.Instance.StatusContent.GetComponentsInChildren<UnityEngine.UI.Text>()
+                .Any(label => label.text.Contains("採取元なし")), "placed equipment shows the source warning in the saved HUD");
             var idle = Get<GameObject>(placer, "_placeholderCell");
             await UniTask.NextFrame();
             placer.SelectGrid(placed.gameObject);

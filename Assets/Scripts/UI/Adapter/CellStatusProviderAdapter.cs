@@ -54,6 +54,8 @@ public static class CellStatusProviderAdapter
                 {
                     LabelEnumApplication.Amount => Stock(extractor.ResourceTypeDomain, extractor.CurrentLoad, extractor.StorageCapacity),
                     LabelEnumApplication.Progress => Progress(extractor.ElapsedTime, extractor.ActiveExtractionSecond),
+                    LabelEnumApplication.ExtractionSource => new TextElementDataApplication("", "<color=#FFD269>!</color> 採取元なし",
+                        visible: !extractor.HasResourceSource),
                     _ => throw Unsupported(label)
                 };
             case CrafterCellAdapter crafter:

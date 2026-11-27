@@ -200,12 +200,15 @@ public static class UIStatusAssertions
         Set(grid, "_gridSize", 3);
         var extractor = Cell<ExtractorCellAdapter>();
         extractor.transform.SetParent(root.transform);
-        Set(extractor, "extractorProvider", Define<ExtractorProviderDefinition>(LabelEnumApplication.Amount, LabelEnumApplication.Progress));
+        Set(extractor, "extractorProvider", Define<ExtractorProviderDefinition>(
+            LabelEnumApplication.Amount, LabelEnumApplication.Progress, LabelEnumApplication.ExtractionSource));
         Set(extractor, "resourceType", ResourceTypeDomain.Stone); Set(extractor, "storageCapacity", 4);
         Set(extractor, "extractionAmount", 2); Set(extractor, "extractionSecond", 0.35f);
         grid.SaveCell(1, 1, extractor);
         extractor.InitializeSystem();
         view.UpdateUIStatusWindow(extractor);
+        var sourceWarning = Rows(view)[LabelEnumApplication.ExtractionSource].gameObject;
+        Require(sourceWarning.activeInHierarchy, "missing source warning is visible on selection");
         await UniTask.Delay(100);
         Require(extractor.CurrentLoad == 0 && extractor.ElapsedTime == 0, "no source does not start extraction");
         var resource = ExtractorSource(grid, root.transform, ResourceTypeDomain.Wood);
@@ -214,6 +217,7 @@ public static class UIStatusAssertions
         Set(resource, "resourceType", ResourceTypeDomain.Stone);
         extractor.InitializeSystem(); extractor.InitializeSystem();
         await Wait(() => Fill(view, LabelEnumApplication.Progress) > 0);
+        Require(!sourceWarning.activeSelf, "matching source hides the warning");
         Require(Fill(view, LabelEnumApplication.Progress) <= 1, "normal initialization publishes extraction progress");
         await Wait(() => extractor.CurrentLoad == 2);
         Require(GaugeText(view, LabelEnumApplication.Amount) == "2/4", "completion publishes existing extraction amount");
@@ -222,6 +226,7 @@ public static class UIStatusAssertions
         await UniTask.Delay(450);
         Require(extractor.CurrentLoad == 2 && extractor.ElapsedTime == 0 && Fill(view, LabelEnumApplication.Progress) == 0,
             "source deletion cancels unfinished gain and resets progress without consuming inventory");
+        Require(sourceWarning.activeInHierarchy, "source loss shows the warning without further production");
         resource = ExtractorSource(grid, root.transform, ResourceTypeDomain.Stone);
         await Wait(() => extractor.ElapsedTime > 0.02f);
         resource.enabled = false;
@@ -257,6 +262,11 @@ public static class UIStatusAssertions
         await Wait(() => extractor.CurrentLoad == 4);
         await UniTask.Delay(450);
         Require(extractor.CurrentLoad == 4 && extractor.ElapsedTime == 0, "re-enable resumes once and capacity remains bounded");
+        resource.enabled = false;
+        await Wait(() => sourceWarning.activeSelf);
+        Require(extractor.CurrentLoad == 4, "source warning updates while the inventory is full");
+        resource.enabled = true;
+        await Wait(() => !sourceWarning.activeSelf);
         Require(extractor.TryExport(2, 1, out var amount, out var type) && amount == 1 && type == ResourceTypeDomain.Stone,
             "existing export quantity and type survive lifecycle changes");
         await Wait(() => extractor.CurrentLoad == 4);

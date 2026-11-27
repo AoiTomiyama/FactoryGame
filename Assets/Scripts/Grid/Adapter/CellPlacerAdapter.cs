@@ -33,8 +33,11 @@ public class CellPlacerAdapter : MonoBehaviour
     public void ConfigureClearing(TerrainClearingAdapter clearing) => _clearing = clearing;
     private bool _placing;
     private bool _placementEnabled, _dragging, _overlap;
+    private bool _missingExtractionSource;
     private string _placementNotice = "";
-    public string PlacementNotice => _overlap ? "既存セルと重なっています" : _placementNotice;
+    public string PlacementNotice => _overlap ? "既存セルと重なっています" :
+        _placementNotice.Length != 0 ? _placementNotice :
+        _missingExtractionSource ? "採取元がありません" : "";
     public bool PlacementEnabled => _placementEnabled;
     public void SetPlacementEnabled(bool enabled)
     {
@@ -115,8 +118,34 @@ public class CellPlacerAdapter : MonoBehaviour
     {
         if (_placeholderCell != null)
             _placeholderCell.SetActive(_placementEnabled && !_dragging && !_idlePreviewSuppressed);
+        if (!_dragging) UpdateIdleExtractionSource();
     }
-    private void LateUpdate() => RefreshIdlePreview();
+    private void LateUpdate()
+    {
+        RefreshIdlePreview();
+        if (!_dragging) UpdateIdleExtractionSource();
+    }
+
+    private void UpdateIdleExtractionSource()
+    {
+        _missingExtractionSource = _placeholderCell != null && _placeholderCell.activeInHierarchy &&
+            UpdateExtractionPreview(_placeholderCell, _selectedCell, transform.rotation);
+    }
+
+    private bool UpdateExtractionPreview(GameObject preview, CellBaseAdapter anchor, Quaternion rotation)
+    {
+        if (_cachedCell is not ExtractorCellAdapter extractor) return false;
+        var marker = preview.transform.Find("Model/ExtractionSourceMarker");
+        var source = anchor is EmptyCellAdapter ? extractor.FindResourceSource(GridFieldDatabaseAdapter.Instance,
+            anchor.XIndex, anchor.ZIndex, rotation * Vector3.forward) : null;
+        if (marker != null)
+        {
+            if (source != null)
+                marker.SetPositionAndRotation(source.transform.position + Vector3.up * .54f, Quaternion.identity);
+            marker.gameObject.SetActive(source != null);
+        }
+        return anchor is EmptyCellAdapter && source == null;
+    }
 
     private void Start() => SetSelectedCellType(CellTypeDomain.Empty);
 
@@ -128,6 +157,7 @@ public class CellPlacerAdapter : MonoBehaviour
         _idlePreviewSuppressed = false;
         _dragging = true;
         UpdateIdlePreviewVisibility();
+        _missingExtractionSource = false;
         _dragBeginPos = _selectedCoordinate;
         _dragEndPos = _dragBeginPos;
         if (_clearingMode) FindRangedGrid(_dragBeginPos, _dragEndPos);
@@ -298,6 +328,7 @@ public class CellPlacerAdapter : MonoBehaviour
     private void SelectRangedGrid(HashSet<CellBaseAdapter> newSelection)
     {
         RestorePreviewModels();
+        _missingExtractionSource = false;
         var newSet = new HashSet<CellBaseAdapter>(newSelection);
         var oldSet = _selectedRangeCells
             .ToDictionary(t => t.cell, t => t.placeholder);
@@ -330,6 +361,7 @@ public class CellPlacerAdapter : MonoBehaviour
                 placeholder.SetActive(true);
             }
             ConfigurePreview(placeholder, cell, PlannedRotation(cell));
+            _missingExtractionSource |= UpdateExtractionPreview(placeholder, cell, PlannedRotation(cell));
             if (_routeChanges.TryGetValue(cell, out var change) && FieldPrefab(CellTypeDomain.Junction) is ConveyorJunctionCellAdapter junction)
             {
                 var route = ConveyorRouteRulesDomain.Rotate(change.After, -cell.QuarterTurns);
@@ -392,6 +424,7 @@ public class CellPlacerAdapter : MonoBehaviour
         _routeChanges.Clear(); _dragRotation = null;
         _clearingPreview = null;
         _overlap = false;
+        _missingExtractionSource = false;
     }
 
     // 既存の直接呼出しも同じ取引を通す。
@@ -581,10 +614,10 @@ public class CellPlacerAdapter : MonoBehaviour
                 Destroy(_cachedCell.gameObject);
             }
 
-            UpdateIdlePreviewVisibility();
             _cachedCell = Instantiate(cellInfo.FieldCellPrefab, transform.position, transform.rotation, transform);
             _cachedCell.gameObject.SetActive(false);
             ConfigurePreview(_placeholderCell, null);
+            UpdateIdlePreviewVisibility();
             return;
         }
 

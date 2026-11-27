@@ -31,6 +31,7 @@ public sealed class ExtractorCellAdapter : ConnectableCellBaseAdapter, IExportab
     public float ExtractionSecond => EffectiveDuration(extractionSecond, EquipmentStatDomain.ExtractionSpeed);
     public float ActiveExtractionSecond => _cycleAmount > 0 ? _cycleSeconds : _resumeJob?.seconds ?? ExtractionSecond;
     public ResourceTypeDomain ResourceTypeDomain => resourceType;
+    public bool HasResourceSource { get; private set; }
     public event Action StatusChanged;
     public event Action ExportStockAvailable;
     int IExportableApplication.ExportStock => CurrentLoad;
@@ -123,13 +124,15 @@ public sealed class ExtractorCellAdapter : ConnectableCellBaseAdapter, IExportab
         StopExtraction();
     }
 
-    private ResourceCellAdapter ResolveForwardResource()
+    private ResourceCellAdapter ResolveForwardResource() =>
+        FindResourceSource(_grid, XIndex, ZIndex, transform.forward);
+
+    internal ResourceCellAdapter FindResourceSource(GridFieldDatabaseAdapter grid, int x, int z, Vector3 forward)
     {
-        if (_grid == null) return null;
-        var x = XIndex + Mathf.RoundToInt(transform.forward.x);
-        var z = ZIndex + Mathf.RoundToInt(transform.forward.z);
-        if (!_grid.IsWithinBounds(x, z)) return null;
-        var cell = _grid.GetCell(x, z) as ResourceCellAdapter;
+        x += Mathf.RoundToInt(forward.x);
+        z += Mathf.RoundToInt(forward.z);
+        if (grid == null || !grid.IsWithinBounds(x, z)) return null;
+        var cell = grid.GetCell(x, z) as ResourceCellAdapter;
         return cell != null && cell.isActiveAndEnabled && cell.ResourceTypeDomain == resourceType ? cell : null;
     }
 
@@ -138,11 +141,16 @@ public sealed class ExtractorCellAdapter : ConnectableCellBaseAdapter, IExportab
         if (!_initialized || !_isActivate || !isActiveAndEnabled) return;
         // 資源セルは非接続型なので、通知や初期化時の隣接配列だけでは後置き・交換を検知できない。
         var target = ResolveForwardResource();
+        var hasSource = target != null;
+        var sourceStatusChanged = HasResourceSource != hasSource;
+        HasResourceSource = hasSource;
         if (target == null || target != _forwardCell)
         {
             StopExtraction();
             _forwardCell = target;
         }
+        // 進捗が止まっている間も、採取元の変化は設備情報へ届ける。
+        if (sourceStatusChanged) UpdateUI();
         if (target == null || _runnerActive) return;
         _cts = new CancellationTokenSource();
         _runnerActive = true;

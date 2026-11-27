@@ -15,5 +15,6 @@ public class TextUIStatusRowAdapter : UIStatusRowBaseAdapter
         }
 
         statusText.text = textData.Text;
+        gameObject.SetActive(textData.Visible);
     }
 }

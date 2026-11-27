@@ -16,7 +16,13 @@ public sealed class HudStatusRowAdapter : UIStatusRowBaseAdapter
     public override void RenderUIByData(UIElementDataBaseApplication data)
     {
         // 空の進捗ゲージは隠し、在庫の0は残す。非表示の行も次の描画で再表示できる。
-        gameObject.SetActive(data is not GaugeElementDataApplication gaugeValue || data is StorageElementDataApplication || gaugeValue.Current > 0);
+        gameObject.SetActive(data switch
+        {
+            TextElementDataApplication textValue => textValue.Visible,
+            StorageElementDataApplication => true,
+            GaugeElementDataApplication gaugeValue => gaugeValue.Current > 0,
+            _ => true
+        });
         _label.text = data.StatusName;
         _icon.gameObject.SetActive(false); _gauge.gameObject.SetActive(false);
         switch (data)

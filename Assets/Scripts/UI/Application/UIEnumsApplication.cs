@@ -13,6 +13,7 @@ public enum LabelEnumApplication
     LeftStorage,
     RightStorage,
     OutputStorage,
+    ExtractionSource,
 }
 
 /// <summary>

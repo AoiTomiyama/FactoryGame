@@ -21,3 +21,5 @@ MonoBehaviour:
     name: A
   - label: 6
     name: P
+  - label: 10
+    name: ""

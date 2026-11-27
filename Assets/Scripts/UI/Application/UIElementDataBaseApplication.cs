@@ -13,10 +13,12 @@ public abstract class UIElementDataBaseApplication
 public class TextElementDataApplication : UIElementDataBaseApplication
 {
     public string Text;
+    public bool Visible { get; }
 
-    public TextElementDataApplication(string statusName, string text) : base(statusName)
+    public TextElementDataApplication(string statusName, string text, bool visible = true) : base(statusName)
     {
         Text = text;
+        Visible = visible;
     }
 
     public override UIStatusRowTypeApplication UIStatusRowTypeApplication => UIStatusRowTypeApplication.Text;
