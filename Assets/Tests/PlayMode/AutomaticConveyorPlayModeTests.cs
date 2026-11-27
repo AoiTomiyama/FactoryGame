@@ -558,7 +558,8 @@ public sealed class AutomaticConveyorPlacementPlayModeTests : FactoryPlayModeSco
         var panel=Object.FindAnyObjectByType<EconomyPanelAdapter>();panel.ShowPage(0);
         void Place(CellTypeDomain type,int x,int z,float angle=0)
         { placer.transform.rotation=Quaternion.Euler(0,angle,0);placer.SetSelectedCellType(type);placer.SelectGrid(grid.GetCell(x,z).gameObject);placer.PointerBegin();placer.PointerDrag();placer.PointerEnd();Assert.That(placer.LastPlacedCount,Is.EqualTo(1)); }
-        var strip=grid.Owners.OfType<EmptyCellAdapter>().First(c=>grid.IsWithinBounds(c.XIndex,c.ZIndex+2) &&
+        var strip=grid.Owners.OfType<EmptyCellAdapter>().First(c=>c.ZIndex>0 && grid.IsWithinBounds(c.XIndex,c.ZIndex+2) &&
+            grid.GetCell(c.XIndex,c.ZIndex-1) is ResourceCellAdapter { ResourceTypeDomain: ResourceTypeDomain.Wood } &&
             grid.GetCell(c.XIndex,c.ZIndex+1) is EmptyCellAdapter && grid.GetCell(c.XIndex,c.ZIndex+2) is EmptyCellAdapter);
         var x=strip.XIndex;var z=strip.ZIndex;
         Place(CellTypeDomain.ExtractorWood,x,z,180);

@@ -80,11 +80,11 @@ public static class EconomyLoopAssertions
                 extractor.ExtractionAmount == baseExtraction, "early speed upgrade keeps batch size");
 
             // 収益から建てた設備にも同じ速度強化が適用される。
-            var empty = grid.Owners.OfType<EmptyCellAdapter>().First(c => c.XIndex > 5 && c.ZIndex > 5 && c.XIndex < 45 && c.ZIndex < 45);
+            var site = TestScenes.ExtractorSite(ResourceTypeDomain.Wood);
             Require(initializer.Prices.TryGetPlacementAmount(CellTypeDomain.ExtractorWood, 1, out var price), "new extractor price");
             await Funds(price);
-            Place(empty.XIndex, empty.ZIndex, CellTypeDomain.ExtractorWood);
-            var added = (ExtractorCellAdapter)grid.GetCell(empty.XIndex, empty.ZIndex);
+            Place(site.X, site.Z, CellTypeDomain.ExtractorWood, site.Yaw);
+            var added = (ExtractorCellAdapter)grid.GetCell(site.X, site.Z);
             Require(Mathf.Approximately(added.ExtractionSecond, extractor.ExtractionSecond),
                 "reinvested extractor inherits shared speed");
             var before = wallet.Current.Balance;

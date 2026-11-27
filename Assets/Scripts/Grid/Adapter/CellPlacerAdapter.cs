@@ -34,10 +34,11 @@ public class CellPlacerAdapter : MonoBehaviour
     private bool _placing;
     private bool _placementEnabled, _dragging, _overlap;
     private bool _missingExtractionSource;
+    private const string MissingExtractionSourceNotice = "採取元がありません";
     private string _placementNotice = "";
     public string PlacementNotice => _overlap ? "既存セルと重なっています" :
         _placementNotice.Length != 0 ? _placementNotice :
-        _missingExtractionSource ? "採取元がありません" : "";
+        _missingExtractionSource ? MissingExtractionSourceNotice : "";
     public bool PlacementEnabled => _placementEnabled;
     public void SetPlacementEnabled(bool enabled)
     {
@@ -209,7 +210,11 @@ public class CellPlacerAdapter : MonoBehaviour
         _selectedCoordinate.y = 0;
         if (!cellBase.OccupiedCoordinates.Contains((_selectedCoordinate.x, _selectedCoordinate.z)))
             _selectedCoordinate = new Vector3Int(cellBase.XIndex, 0, cellBase.ZIndex);
-        if (previousCoordinate != _selectedCoordinate) _idlePreviewSuppressed = false;
+        if (previousCoordinate != _selectedCoordinate)
+        {
+            _idlePreviewSuppressed = false;
+            if (_placementNotice == MissingExtractionSourceNotice) _placementNotice = "";
+        }
         transform.position = _selectedCoordinate;
         RefreshIdlePreview();
         UpdateIdlePreviewVisibility();
@@ -221,6 +226,7 @@ public class CellPlacerAdapter : MonoBehaviour
     private void FindRangedGrid(Vector3Int from, Vector3Int to)
     {
         _overlap = false;
+        _missingExtractionSource = false;
         _routeChanges.Clear();
         _dragRotation = null;
         var newSelection = new HashSet<CellBaseAdapter>();
@@ -267,6 +273,12 @@ public class CellPlacerAdapter : MonoBehaviour
                  _cachedCell is not EmptyCellAdapter && cell is EmptyCellAdapter))
             {
                 // 置き換え可能なセルを選択
+                if (_cachedCell is ExtractorCellAdapter extractor &&
+                    extractor.FindResourceSource(grid, x, z, transform.forward) == null)
+                {
+                    _missingExtractionSource = true;
+                    continue;
+                }
                 newSelection.Add(cell);
             }
         }
@@ -328,7 +340,6 @@ public class CellPlacerAdapter : MonoBehaviour
     private void SelectRangedGrid(HashSet<CellBaseAdapter> newSelection)
     {
         RestorePreviewModels();
-        _missingExtractionSource = false;
         var newSet = new HashSet<CellBaseAdapter>(newSelection);
         var oldSet = _selectedRangeCells
             .ToDictionary(t => t.cell, t => t.placeholder);
@@ -361,7 +372,7 @@ public class CellPlacerAdapter : MonoBehaviour
                 placeholder.SetActive(true);
             }
             ConfigurePreview(placeholder, cell, PlannedRotation(cell));
-            _missingExtractionSource |= UpdateExtractionPreview(placeholder, cell, PlannedRotation(cell));
+            UpdateExtractionPreview(placeholder, cell, PlannedRotation(cell));
             if (_routeChanges.TryGetValue(cell, out var change) && FieldPrefab(CellTypeDomain.Junction) is ConveyorJunctionCellAdapter junction)
             {
                 var route = ConveyorRouteRulesDomain.Rotate(change.After, -cell.QuarterTurns);
@@ -376,7 +387,7 @@ public class CellPlacerAdapter : MonoBehaviour
 
     private void ReplaceRangedCells()
     {
-        if (_placing || _selectedRangeCells.Count == 0) return;
+        if (_placing || (_selectedRangeCells.Count == 0 && !_missingExtractionSource)) return;
         if (_clearingMode)
         {
             if (PreviewCount == 0) { ClearRange(); return; }
@@ -386,6 +397,7 @@ public class CellPlacerAdapter : MonoBehaviour
         LastPlacedCount = 0;
         LastPlacementCost = 0;
         LastPlacementResult = EquipmentPlacementApplication.Result.Success;
+        var missingSource = _missingExtractionSource;
         try
         {
             // HashSetの列挙順に依存せず、ドラッグ開始から終端へ一列で確定する。
@@ -397,13 +409,25 @@ public class CellPlacerAdapter : MonoBehaviour
                 .ThenBy(t => sign * (isX ? t.cell.XIndex : t.cell.ZIndex)).ToArray();
             foreach (var (cell, _) in targets)
             {
-                LastPlacementResult = TryReplaceCell(cell, out var cost);
+                var result = TryReplaceCell(cell, out var cost);
+                if (result == EquipmentPlacementApplication.Result.MissingExtractionSource)
+                {
+                    missingSource = true;
+                    continue;
+                }
+                LastPlacementResult = result;
                 if (LastPlacementResult != EquipmentPlacementApplication.Result.Success) break;
                 LastPlacedCount++;
                 LastPlacementCost = checked(LastPlacementCost + cost);
             }
         }
         finally { ClearRange(); _placing = false; }
+        if (missingSource && LastPlacementResult == EquipmentPlacementApplication.Result.Success)
+        {
+            if (LastPlacedCount == 0) LastPlacementResult = EquipmentPlacementApplication.Result.MissingExtractionSource;
+            if (_placementNotice.Length == 0) _placementNotice = MissingExtractionSourceNotice;
+            return;
+        }
         // プレイヤーが修正できる不足と重なりはHUDへ、処理上の失敗はConsoleへ分ける。
         if (LastPlacementResult == EquipmentPlacementApplication.Result.InsufficientFunds) _placementNotice = "残高不足";
         else if (LastPlacementResult != EquipmentPlacementApplication.Result.Success && LastPlacementResult != EquipmentPlacementApplication.Result.InsufficientMaterials) Debug.LogWarning($"配置失敗：{FailureText}", this);
@@ -506,6 +530,17 @@ public class CellPlacerAdapter : MonoBehaviour
         var retired = previous.Select(e => e.Owner).Distinct().ToArray();
         var created = new List<CellBaseAdapter>();
         var removedPorts = (change.Before.Inputs | change.Before.Outputs) & ~(change.After.Inputs | change.After.Outputs);
+        var kind = PlannedKind(replaceTarget);
+        var template = _cachedCell;
+        if (kind != _selectedType && TryGetDefinition(kind,out var resolved)) template = resolved.FieldCellPrefab;
+        var missingSource = false;
+        bool ValidateSource()
+        {
+            // 予約通知で採取元が消えた場合も、設置と支払いを確定しない。
+            missingSource = template is ExtractorCellAdapter extractor &&
+                extractor.FindResourceSource(grid, x, z, rotation * Vector3.forward) == null;
+            return !missingSource;
+        }
         bool Validate() => this != null && isActiveAndEnabled && replaceTarget != null &&
             replaceTarget.isActiveAndEnabled && _cachedCell != null &&
             replaceTarget is not ResourceCellAdapter && replaceTarget is not SingularityCellAdapter &&
@@ -516,11 +551,9 @@ public class CellPlacerAdapter : MonoBehaviour
                     current.Inputs == change.Before.Inputs && current.Outputs == change.Before.Outputs &&
                     (removedPorts == 0 || (ConnectedSides(oldRoute) & removedPorts) == 0) :
                 retired.All(c => c is EmptyCellAdapter)) &&
-            previous.All(e => grid.GetCell(e.X, e.Z) == e.Owner && e.Owner != null && e.Owner.isActiveAndEnabled);
+            previous.All(e => grid.GetCell(e.X, e.Z) == e.Owner && e.Owner != null && e.Owner.isActiveAndEnabled) &&
+            ValidateSource();
 
-        var kind = PlannedKind(replaceTarget);
-        var template = _cachedCell;
-        if (kind != _selectedType && TryGetDefinition(kind,out var resolved)) template = resolved.FieldCellPrefab;
         var result = _placement.Execute(PlacementPriceType(replaceTarget), Validate, () =>
         {
             var anchors = removing ? points : new[] { (x, z) };
@@ -587,7 +620,7 @@ public class CellPlacerAdapter : MonoBehaviour
             }
             catch (Exception exception) { Debug.LogException(exception); }
         }
-        return result;
+        return missingSource ? EquipmentPlacementApplication.Result.MissingExtractionSource : result;
     }
 
     public void SetSelectedCellType(CellTypeDomain cellType)
@@ -698,6 +731,7 @@ public class CellPlacerAdapter : MonoBehaviour
     {
         EquipmentPlacementApplication.Result.InsufficientFunds => "残高不足",
         EquipmentPlacementApplication.Result.InsufficientMaterials => "材料不足",
+        EquipmentPlacementApplication.Result.MissingExtractionSource => MissingExtractionSourceNotice,
         EquipmentPlacementApplication.Result.InvalidTarget => "設置先または価格が無効です",
         EquipmentPlacementApplication.Result.Busy => "設置処理中",
         EquipmentPlacementApplication.Result.Failed => "設置に失敗しました",

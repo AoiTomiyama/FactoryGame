@@ -5,7 +5,7 @@ using System.Linq;
 /// <summary>設置先の再確認と支出予約を対応付け、失敗時は配置と予約を戻す。</summary>
 public sealed class EquipmentPlacementApplication
 {
-    public enum Result { Success, InvalidTarget, InsufficientFunds, InsufficientMaterials, Failed, Busy }
+    public enum Result { Success, InvalidTarget, InsufficientFunds, InsufficientMaterials, Failed, Busy, MissingExtractionSource }
     private readonly CurrencyWalletApplication _wallet;
     private readonly CurrencyPriceCatalogDomain _prices;
     private readonly ConstructionStockApplication _stock;

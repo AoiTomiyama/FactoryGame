@@ -82,8 +82,10 @@ public static class EquipmentPlacementAssertions
             Require(wallet.Current.Balance == 100, "shared starting balance");
             // 初回経路は課金後も100以内で成立する。
             var strip=grid.Owners.OfType<EmptyCellAdapter>().First(c=>c.ZIndex>0 && grid.IsWithinBounds(c.XIndex,c.ZIndex+2) &&
+                grid.IsWithinBounds(c.XIndex+1,c.ZIndex) && grid.GetCell(c.XIndex+1,c.ZIndex) is EmptyCellAdapter &&
+                grid.GetCell(c.XIndex+1,c.ZIndex-1) is not ResourceCellAdapter { ResourceTypeDomain: ResourceTypeDomain.Wood } &&
                 grid.GetCell(c.XIndex,c.ZIndex+1) is EmptyCellAdapter && grid.GetCell(c.XIndex,c.ZIndex+2) is EmptyCellAdapter &&
-                grid.GetCell(c.XIndex,c.ZIndex-1) is not ResourceCellAdapter);
+                grid.GetCell(c.XIndex,c.ZIndex-1) is ResourceCellAdapter { ResourceTypeDomain: ResourceTypeDomain.Wood });
             var testX=strip.XIndex;var testZ=strip.ZIndex;
             foreach (var type in new[] { CellTypeDomain.ExtractorWood, CellTypeDomain.ExtractorStone,
                          CellTypeDomain.ExtractorIron, CellTypeDomain.ExtractorCopper, CellTypeDomain.ExtractorCoal })
@@ -108,6 +110,9 @@ public static class EquipmentPlacementAssertions
             var sourceCenter = anchor.transform.position + placer.transform.forward;
             Require(sourceMarker.gameObject.activeInHierarchy && Vector3.Distance(sourceMarker.position, sourceCenter + Vector3.up * .54f) < .01f,
                 "matching source is marked on the tile the arrow points to");
+            Require(sourceMarker.GetComponentsInChildren<MeshRenderer>().All(renderer =>
+                renderer.sharedMaterial.name == "ExtractionSourceMarkerMat" && renderer.sharedMaterial.color.b > renderer.sharedMaterial.color.g),
+                "source marker uses its purple material");
             Require(placer.PlacementNotice.Length == 0, "matching source has no warning");
             placer.PointerBegin(); placer.PointerDrag();
             Require(!sourceMarker.gameObject.activeInHierarchy &&
@@ -119,19 +124,50 @@ public static class EquipmentPlacementAssertions
             Require(!sourceMarker.gameObject.activeInHierarchy && placer.PlacementNotice.Length == 0, "closing placement hides the marker and warning");
             placer.SetPlacementEnabled(true);
             placer.SetSelectedCellType(CellTypeDomain.ExtractorWood);
-            placer.transform.rotation = Quaternion.Euler(0, 180, 0);
+            placer.transform.rotation = Quaternion.identity;
             placer.SelectGrid(strip.gameObject);
             Require(!Get<GameObject>(placer, "_placeholderCell").transform.Find("Model/ExtractionSourceMarker").gameObject.activeSelf &&
                 placer.PlacementNotice.Contains("採取元"), "missing source warns before payment");
-            Place(placer, grid.GetCell(testX, testZ), CellTypeDomain.ExtractorWood, 180);
+            placer.PointerBegin(); placer.PointerDrag();
+            Require(placer.PreviewCount == 0 && placer.PreviewCost == 0, "no source is excluded from the quote");
+            placer.PointerEnd();
+            Require(placer.LastPlacementResult == EquipmentPlacementApplication.Result.MissingExtractionSource &&
+                placer.LastPlacedCount == 0 && wallet.Current.Balance == 100 && grid.GetCell(testX, testZ) == strip,
+                "missing source prevents placement without a charge");
+
+            var source = (ResourceCellAdapter)grid.GetCell(testX, testZ-1);
+            placer.transform.rotation = Quaternion.Euler(0, 180, 0);
+            placer.SelectGrid(strip.gameObject); placer.PointerBegin(); placer.PointerDrag();
+            Require(placer.PreviewCount == 1, "source is valid before the reservation");
+            void DisableSourceOnExpense(CurrencyWalletApplication.Snapshot snapshot)
+            {
+                if (snapshot.ReservedExpense > 0) source.enabled = false;
+            }
+            wallet.Changed += DisableSourceOnExpense;
+            try { placer.PointerEnd(); }
+            finally { wallet.Changed -= DisableSourceOnExpense; source.enabled = true; }
+            Require(placer.LastPlacementResult == EquipmentPlacementApplication.Result.MissingExtractionSource &&
+                placer.LastPlacedCount == 0 && wallet.Current.Balance == 100 && wallet.Current.ReservedExpense == 0 &&
+                grid.GetCell(testX, testZ) == strip, "source lost during reservation rolls back the payment");
+
+            var skipped = grid.GetCell(testX+1, testZ);
+            placer.SelectGrid(skipped.gameObject); placer.PointerBegin();
+            placer.SelectGrid(strip.gameObject); placer.PointerDrag();
+            Require(placer.PreviewCount == 1 && placer.PreviewCost == 20 && placer.PlacementNotice.Contains("採取元"),
+                "mixed drag quotes only the extractor with a matching source");
+            placer.PointerEnd();
             Require(wallet.Current.Balance == 80 && placer.LastPlacedCount == 1 && placer.LastPlacementCost == 20,
-                "extractor charged once");
+                "only the extractor with a source is charged");
+            Require(grid.GetCell(testX+1, testZ) == skipped, "mixed drag leaves the site without a source empty");
             Require(Quaternion.Angle(grid.GetCell(testX, testZ).transform.rotation, Quaternion.Euler(0, 180, 0)) < .1f, "rotation retained");
             Require(Get<CellBaseAdapter>(placer, "_selectedCell") == grid.GetCell(testX, testZ) &&
                 Get<CellBaseAdapter>(CellStatusViewAdapter.Instance, "_selectedCell") == grid.GetCell(testX, testZ), "cursor and status select new cell");
-            var placed = grid.GetCell(testX, testZ);
+            var placed = (ExtractorCellAdapter)grid.GetCell(testX, testZ);
+            source.enabled = false;
+            placed.RefreshResourceSource();
             Require(CellStatusViewAdapter.Instance.StatusContent.GetComponentsInChildren<UnityEngine.UI.Text>()
-                .Any(label => label.text.Contains("採取元なし")), "placed equipment shows the source warning in the saved HUD");
+                .Any(label => label.text.Contains("採取元なし")), "source loss shows the warning in the saved HUD");
+            source.enabled = true;
             var idle = Get<GameObject>(placer, "_placeholderCell");
             await UniTask.NextFrame();
             placer.SelectGrid(placed.gameObject);
