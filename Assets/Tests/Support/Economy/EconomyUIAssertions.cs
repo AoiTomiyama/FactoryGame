@@ -732,6 +732,13 @@ public static class EconomyUIAssertions
             value.text = "耐熱補強用の石レンガ加工材 " + value.text;
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            foreach (var row in new[] { first, next })
+            {
+                var icon = row.transform.Find("ResourceIcon").GetComponent<Image>();
+                Require(icon.gameObject.activeInHierarchy && icon.sprite != null &&
+                    Vector2.Distance(icon.rectTransform.rect.size, new Vector2(24f, 24f)) < .1f,
+                    $"storage icon retains its size when the row wraps {resolution}: {icon.rectTransform.rect.size}");
+            }
             var firstBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(content, (RectTransform)first.transform);
             var nextBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(content, (RectTransform)next.transform);
             Require(value.preferredHeight > 34 && value.preferredHeight <= value.rectTransform.rect.height + 1,
