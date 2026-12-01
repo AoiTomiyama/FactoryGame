@@ -16,6 +16,54 @@ public static class SingularityAssertions
 
 
 
+    private static void VerifyRoleIconRendering(SpriteRenderer sprite, bool gold)
+    {
+        var cameraObject = TestScenes.NewObject("FieldIconValidationCamera");
+        var camera = cameraObject.AddComponent<Camera>();
+        var target = RenderTexture.GetTemporary(256, 144, 24);
+        var pixels = new Texture2D(20, 20, TextureFormat.RGB24, false);
+        var previousTarget = RenderTexture.active;
+        var previousRotation = sprite.transform.rotation;
+        camera.enabled = false;
+        camera.orthographic = true;
+        camera.orthographicSize = 12;
+        camera.targetTexture = target;
+        camera.useOcclusionCulling = false;
+        try
+        {
+            Color32[] Render(bool iconEnabled)
+            {
+                sprite.enabled = iconEnabled;
+                camera.Render();
+                RenderTexture.active = target;
+                pixels.ReadPixels(new Rect(118, 62, 20, 20), 0, 0);
+                return pixels.GetPixels32();
+            }
+            foreach (var pitch in new[] { 90f, 58f })
+            {
+                var rotation = Quaternion.Euler(pitch, 29, 0);
+                camera.transform.SetPositionAndRotation(sprite.transform.position - rotation * Vector3.forward * 16, rotation);
+                sprite.transform.rotation = rotation;
+                var withoutIcon = Render(false);
+                var withIcon = Render(true);
+                var coloredPixels = withIcon.Where((color, i) =>
+                    (gold ? color.r > color.b + 35 : color.b > color.r + 35) &&
+                    (Math.Abs(color.r - withoutIcon[i].r) + Math.Abs(color.b - withoutIcon[i].b)) > 35).Count();
+                Require(coloredPixels >= 4, $"world icon renders in its own color at pitch {pitch}: {sprite.sprite.name}");
+            }
+        }
+        finally
+        {
+            sprite.enabled = true;
+            sprite.transform.rotation = previousRotation;
+            RenderTexture.active = previousTarget;
+            camera.targetTexture = null;
+            RenderTexture.ReleaseTemporary(target);
+            UnityEngine.Object.Destroy(pixels);
+            UnityEngine.Object.Destroy(cameraObject);
+        }
+    }
+
     public static void VerifyIntake()
     {
         var prices = AssetDatabase.LoadAssetAtPath<SingularityStartDefinition>(LayoutPath).CreateCatalog();
@@ -133,6 +181,18 @@ public static class SingularityAssertions
             singularity.gameObject.SetActive(true);
             Require(ReferenceEquals(identity, singularity.Identity), "reenable stable identity");
             var shipping = grid.Owners.OfType<ShippingCellAdapter>().Single();
+            foreach (var (cell, spriteName) in new (CellBaseAdapter, string)[]
+                     { (shipping, "ShippingCoin"), (singularity, "SingularityDelivery") })
+            {
+                var marker = cell.transform.Find("CellRoleIcon");
+                var sprite = marker != null ? marker.GetComponent<SpriteRenderer>() : null;
+                Require(sprite != null && sprite.enabled && sprite.gameObject.activeInHierarchy && sprite.sprite != null &&
+                    sprite.sprite.name == spriteName && marker.GetComponent<Collider>() == null,
+                    $"field icon is drawn without taking cell clicks {spriteName}");
+                Require(Quaternion.Angle(marker.rotation, Camera.main.transform.rotation) < 1f,
+                    $"field icon faces the camera {spriteName}");
+                VerifyRoleIconRendering(sprite, spriteName == "ShippingCoin");
+            }
             await VerifyCoordinator(shipping, wallet);
             var placer = TestScenes.Find<CellPlacerAdapter>();
             Place(placer, singularity, CellTypeDomain.Empty, 0);
