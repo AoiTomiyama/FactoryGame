@@ -57,6 +57,39 @@ public sealed class AutomaticConveyorPlayModeTests : FactoryPlayModeScope
         return id;
     }
 
+    private static bool HasStopIcon(CellBaseAdapter cell) =>
+        cell.transform.Find("ConveyorStopIcon") is { } icon && icon.gameObject.activeInHierarchy;
+
+    [UnityTest] public IEnumerator StopsShowAtTheHeadOfTheQueueAndClearOnResume() => VerifyStopIcons().ToCoroutine();
+    private async UniTask VerifyStopIcons()
+    {
+        var rear = Add<ConveyorCellAdapter>("Conveyor", 5, 4);
+        var front = Add<ConveyorCellAdapter>("Conveyor", 5, 5);
+        Time.timeScale = 4;
+        await UniTask.Delay(3200);
+        Assert.That(HasStopIcon(front), Is.False, "an empty disconnected belt has no warning");
+
+        Send(front, front, 3, ResourceTypeDomain.Wood, 2);
+        Send(rear, rear, 3, ResourceTypeDomain.Wood, 2);
+        await UniTask.Delay(300);
+        Assert.That(HasStopIcon(front), Is.False, "short waits have no warning");
+        await Until(() => HasStopIcon(front));
+        Assert.That(HasStopIcon(rear), Is.False, "the next belt is already holding a batch");
+        var icon = front.transform.Find("ConveyorStopIcon").GetComponent<SpriteRenderer>();
+        Assert.That(icon.sprite.name, Is.EqualTo("ConveyorStop"));
+        Assert.That(icon.GetComponent<Collider>(), Is.Null);
+
+        var sink = Add<StorageCellAdapter>("Storage", 5, 6);
+        Fill(sink, ResourceTypeDomain.Wood, sink.Capacity);
+        await Until(() => HasStopIcon(front));
+        Assert.That(HasStopIcon(rear), Is.False);
+        Assert.That(Id(front), Is.Not.Zero);
+        var exit = sink.Ports.First(port => (port.Use & CellPortUseDomain.Output) != 0).Id;
+        Assert.That(sink.TryExport(exit, 4, out _, out _));
+        await Until(() => sink.CurrentLoad == sink.Capacity && _pool.Resources.Count == 0);
+        Assert.That(HasStopIcon(front) || HasStopIcon(rear), Is.False);
+    }
+
     [UnityTest] public IEnumerator JunctionSkipsAFullOutputAndResumesWhenSpaceOpens() => Split().ToCoroutine();
     private async UniTask Split()
     {
@@ -68,6 +101,7 @@ public sealed class AutomaticConveyorPlayModeTests : FactoryPlayModeScope
         var input = junction.Ports.Single(port => junction.HasPort(port.Id, CellPortUseDomain.Input)).Id;
         Send(junction, junction, input, ResourceTypeDomain.Wood, 3);
         await Until(() => left.CurrentLoad == 3);
+        Assert.That(HasStopIcon(junction), Is.False, "an open branch keeps the splitter moving");
         Send(junction, junction, input, ResourceTypeDomain.Wood, 3);
         await Until(() => ahead.CurrentLoad == 3);
         Fill(left, ResourceTypeDomain.Wood, left.Capacity - 3);
@@ -79,8 +113,11 @@ public sealed class AutomaticConveyorPlayModeTests : FactoryPlayModeScope
         Assert.That(right.TryExport(exit, 2, out _, out _));
         await UniTask.DelayFrame(4);
         Assert.That(right.AllocatedAmount, Is.Zero);
+        Time.timeScale = 4;
+        await Until(() => HasStopIcon(junction));
         Assert.That(right.TryExport(exit, 1, out _, out _));
         await Until(() => right.CurrentLoad == right.Capacity && _pool.Resources.Count == 0);
+        Assert.That(HasStopIcon(junction), Is.False);
     }
 
     [UnityTest] public IEnumerator SideInputsChangeTheBeltAppearanceAndKeepItsHeldBatch() => VisualMerge().ToCoroutine();
@@ -151,6 +188,9 @@ public sealed class AutomaticConveyorPlayModeTests : FactoryPlayModeScope
         sourceUpper.InitializeSystem();
         await Until(() => sinkUpper.CurrentLoad == 4 && crossing.CaptureBatches(_ => {}).Length == 1);
         Assert.That(sinkUpper.StoredResourceType, Is.EqualTo(ResourceTypeDomain.Stone));
+        Time.timeScale = 4;
+        await Until(() => HasStopIcon(crossing));
+        Assert.That(crossing.GetComponentsInChildren<CellIconViewAdapter>().Length, Is.EqualTo(1));
         sourceUpper.OnDisconnect();
         sourceUpper.gameObject.SetActive(false);
         Object.Destroy(sourceUpper.gameObject);

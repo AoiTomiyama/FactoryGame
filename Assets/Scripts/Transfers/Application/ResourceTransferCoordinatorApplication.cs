@@ -44,12 +44,13 @@ public sealed class ResourceTransferCoordinatorApplication
         Func<IContainableApplication> getTarget, Func<IContainableApplication, bool> isCurrentTarget,
         ResourceTransitStoreApplication resources, IResourceTransferPresentationApplication presentation,
         Func<float> getDuration, CancellationToken token, Action onAnimating = null,
-        Func<IContainableApplication, Vector3> resolveDestination = null)
+        Func<IContainableApplication, Vector3> resolveDestination = null,
+        Action<IContainableApplication, int> onWaiting = null)
     {
         try
         {
             if (Reservation == null)
-                await WaitForReservation(getTarget, getPortId, token);
+                await WaitForReservation(getTarget, getPortId, token, onWaiting);
 
             token.ThrowIfCancellationRequested();
             // 接続喪失で現在の予約が外れても、この試行が所有するTokenで終端を判定する。
@@ -103,7 +104,7 @@ public sealed class ResourceTransferCoordinatorApplication
     }
 
     private async UniTask WaitForReservation(Func<IContainableApplication> getTarget, Func<int> getPortId,
-        CancellationToken token)
+        CancellationToken token, Action<IContainableApplication, int> onWaiting)
     {
         while (!Operation.IsTerminal)
         {
@@ -111,6 +112,7 @@ public sealed class ResourceTransferCoordinatorApplication
             var target = getTarget();
             var port = target == null ? -1 : getPortId();
             if (target != null && TryReserve(target, port)) return;
+            onWaiting?.Invoke(target, port);
 
             var wakeup = new UniTaskCompletionSource();
             void RetryWhenSpaceOpens(int? changedPort)

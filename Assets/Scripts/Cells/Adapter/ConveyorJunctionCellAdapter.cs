@@ -27,6 +27,7 @@ public sealed class ConveyorJunctionCellAdapter : ConnectableCellBaseAdapter, IC
     internal ConveyorRouteRulesDomain.Route LocalRoute => _route;
     internal ConveyorRouteRulesDomain.Route WorldRoute => ConveyorRouteRulesDomain.Rotate(_route, QuarterTurns);
     internal int OutputCursor => _junction.OutputCursor;
+    internal bool HasOccupiedInput(int port) => _junction?.At(port) != null;
 
     internal void ConfigureWorldRoute(ConveyorRouteRulesDomain.Route route) =>
         ConfigureRoute(ConveyorRouteRulesDomain.Rotate(route, -QuarterTurns));
@@ -124,6 +125,7 @@ public sealed class ConveyorJunctionCellAdapter : ConnectableCellBaseAdapter, IC
 
     private async UniTask DispatchAsync(CancellationToken token)
     {
+        using var warning = new ConveyorWaitIconAdapter(this, Vector3.up * 1.85f);
         try
         {
             await UniTask.Yield(PlayerLoopTiming.Update, token);
@@ -137,10 +139,16 @@ public sealed class ConveyorJunctionCellAdapter : ConnectableCellBaseAdapter, IC
                 _wake = wake;
                 if (batch == null || !_junction.TryDispatch(Reserve, out var output, out var reservation))
                 {
+                    if (batch != null && !(_outputs.Count > 0 && _outputs.Values.All(outlet =>
+                        ConveyorWaitIconAdapter.IsQueuedBehind(outlet.Target, outlet.Link.NeighborPortId))))
+                        warning.Begin();
+                    else
+                        warning.Clear();
                     await wake.Task.AttachExternalCancellation(token);
                     await UniTask.NextFrame(cancellationToken: token);
                     continue;
                 }
+                warning.Clear();
 
                 var direction = PortDirection(output);
                 var next = transform.position + direction;

@@ -37,6 +37,7 @@ public class ConveyorCellAdapter : ConnectableCellBaseAdapter, IContainableAppli
         if (IsExportConveyor) ValidateStat(transferAmount,EquipmentStatDomain.TransferAmount);
     }
     protected bool HasResource { get; set; }
+    internal bool HasOccupiedBuffer => HasResource && !_isDisconnected;
     public SaveGameApplication.Slot[] CaptureBatches(Action<int> registerOwner)
     {
         if (ResourceId == 0 || _incomingReservationAmount != 0 || _activeTransfer?.CurrentStage == ResourceTransferOperationApplication.Stage.Completed)
@@ -351,18 +352,25 @@ public class ConveyorCellAdapter : ConnectableCellBaseAdapter, IContainableAppli
     {
         if (_transferLoopStarted) return;
         _transferLoopStarted = true;
+        using var warning = new ConveyorWaitIconAdapter(this, Vector3.up * 1.8f);
         try
         {
             await UniTask.Yield(PlayerLoopTiming.Update,token);
             while (!token.IsCancellationRequested)
             {
                 _status = TransferStatus.CheckForStorage;
-                await UniTask.WaitUntil(() => _readyToSend && ResourceId != 0 &&
-                    _forwardCellBase != null, cancellationToken: token);
+                await UniTask.WaitUntil(() =>
+                {
+                    if (!_readyToSend || ResourceId == 0) return false;
+                    if (_forwardCellBase != null) return true;
+                    warning.Begin();
+                    return false;
+                }, cancellationToken: token);
+                warning.Clear();
 
                 try
                 {
-                    await TransferOnce(token);
+                    await TransferOnce(token, warning);
                 }
                 catch (System.OperationCanceledException) when (!token.IsCancellationRequested)
                 {
@@ -387,7 +395,7 @@ public class ConveyorCellAdapter : ConnectableCellBaseAdapter, IContainableAppli
         }
     }
 
-    private async UniTask TransferOnce(CancellationToken token)
+    private async UniTask TransferOnce(CancellationToken token, ConveyorWaitIconAdapter warning)
     {
         var target = _forwardCell;
         var targetCell = _forwardCellBase;
@@ -415,7 +423,11 @@ public class ConveyorCellAdapter : ConnectableCellBaseAdapter, IContainableAppli
                 endpoint => ReferenceEquals(_forwardCellBase, endpoint.Identity), pool.Resources, pool,
                 () => EffectiveDuration(pool.BaseTransferSeconds,EquipmentStatDomain.TransportSpeed) *
                     ResourceTravelDistance(startPos, destination), transferCts.Token,
-                () => _status = TransferStatus.Storing);
+                () =>
+                {
+                    warning.Clear();
+                    _status = TransferStatus.Storing;
+                }, onWaiting: warning.WaitForTarget);
             if (result != ResourceAnimationResultApplication.Completed)
             {
                 await UniTask.Delay(100, cancellationToken: token);
@@ -428,6 +440,7 @@ public class ConveyorCellAdapter : ConnectableCellBaseAdapter, IContainableAppli
         }
         finally
         {
+            warning.Clear();
             coordinator.Cancel();
             if (transfer.CurrentStage != ResourceTransferOperationApplication.Stage.Completed && !_isDisconnected)
                 ResourceItemObjectPoolAdapter.Instance.SetPosition(id, startPos);

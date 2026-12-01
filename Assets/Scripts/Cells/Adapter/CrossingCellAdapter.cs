@@ -31,6 +31,8 @@ public class CrossingCellAdapter : ConnectableCellBaseAdapter, IContainableAppli
     private CancellationTokenSource _cts;
     private bool _isDisconnected;
     private SaveGameApplication.Slot[] _restoredBatches;
+    internal bool HasOccupiedLane(int inputPort) =>
+        HasPort(inputPort, CellPortUseDomain.Input) && _pending.ContainsKey(-PortDirection(inputPort));
 
     internal override Vector3 ResourceDisplayPosition(Vector3 point, Vector3Int travelDirection)
     {
@@ -236,6 +238,7 @@ public class CrossingCellAdapter : ConnectableCellBaseAdapter, IContainableAppli
         var operation = transfer.Operation;
         var entrance = ResourceDisplayPosition(transform.position, dir);
         var exit = entrance + (Vector3)dir * (EntranceOffset + ExitOffset);
+        using var warning = new ConveyorWaitIconAdapter(this, (Vector3)dir * .36f + Vector3.up * 2.05f);
         try
         {
             // 復元時は接続を待つ。通常の引き継ぎでは予約済みの出口へそのまま進む。
@@ -277,7 +280,7 @@ public class CrossingCellAdapter : ConnectableCellBaseAdapter, IContainableAppli
                                 ReferenceEquals(adjacent.Identity, endpoint.Identity), pool.Resources,
                         pool, () => TravelSeconds() *
                             ResourceTravelDistance(startPos, Destination(operation.Target)), activeCts.Token,
-                        resolveDestination: Destination);
+                        onAnimating: warning.Clear, resolveDestination: Destination, onWaiting: warning.WaitForTarget);
                     if (result != ResourceAnimationResultApplication.Completed)
                     {
                         await UniTask.Delay(100, cancellationToken: token);
@@ -297,6 +300,7 @@ public class CrossingCellAdapter : ConnectableCellBaseAdapter, IContainableAppli
                 }
                 finally
                 {
+                    warning.Clear();
                     if (transfer.ActiveCts == activeCts) transfer.ActiveCts = null;
                 }
             }
