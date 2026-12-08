@@ -516,18 +516,32 @@ public sealed class AutomaticConveyorPlacementPlayModeTests : FactoryPlayModeSco
         placer.SetSelectedCellType(CellTypeDomain.AdvancedCrafter);
         placer.SelectGrid(cell.gameObject);
         await UniTask.DelayFrame(2);
+        Transform[] Footprint() => placer.transform.Cast<Transform>()
+            .Where(child => child.gameObject.activeSelf && child.name.StartsWith("PlacementFootprint")).ToArray();
+        var footprint = template.Footprint.Coordinates(origin.x, origin.z, 1).ToArray();
+        CollectionAssert.AreEquivalent(footprint, Footprint()
+            .Select(marker => (Mathf.RoundToInt(marker.position.x), Mathf.RoundToInt(marker.position.z))));
         var markers = placer.transform.Cast<Transform>()
             .Where(child => child.gameObject.activeSelf && child.name.StartsWith("PlacementPort")).ToArray();
         Assert.That(markers.Count(marker => marker.name == "PlacementPortInput"), Is.EqualTo(2));
         Assert.That(markers.Count(marker => marker.name == "PlacementPortOutput"), Is.EqualTo(1));
         var previewEdges = markers.Select(marker => new Vector2(marker.position.x, marker.position.z)).ToArray();
+        var occupied = origin + sockets[0];
+        placer.SelectGrid(grid.GetCell(occupied.x, occupied.z).gameObject);
+        await UniTask.DelayFrame(2);
+        Assert.That(Footprint().Any(marker => marker.name == "PlacementFootprintBlocked" &&
+            Mathf.RoundToInt(marker.position.x) == occupied.x && Mathf.RoundToInt(marker.position.z) == occupied.z));
+        placer.SelectGrid(cell.gameObject);
+        await UniTask.DelayFrame(2);
 
         placer.SetPlacementEnabled(false);
-        Assert.That(markers.All(marker => !marker.gameObject.activeSelf));
+        Assert.That(markers.All(marker => !marker.gameObject.activeSelf) && Footprint().Length == 0);
         placer.SetPlacementEnabled(true);
         placer.PointerBegin(); placer.PointerDrag(); placer.PointerEnd();
         Assert.That(placer.LastPlacedCount, Is.EqualTo(1));
         var placed = (CrafterCellAdapter)grid.GetCell(origin.x, origin.z);
+        CollectionAssert.AreEquivalent(footprint, placed.OccupiedCoordinates);
+        Assert.That(Footprint(), Is.Empty);
         Assert.That(placed.Connections.Count, Is.EqualTo(3));
         foreach (var link in placed.Connections.Values)
         {

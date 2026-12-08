@@ -131,11 +131,17 @@ public class CellPlacerAdapter : MonoBehaviour
     private void UpdatePortPreview()
     {
         _portPreview?.Begin();
-        if (_placementEnabled && !_clearingMode && !_placing && _cachedCell is ConnectableCellBaseAdapter &&
+        if (_placementEnabled && !_clearingMode && !_placing && _cachedCell is not null &&
             GridFieldDatabaseAdapter.Instance is { } grid)
         {
             _portPreview ??= new PlacementPortPreviewAdapter(transform);
-            if (_dragging)
+            if (_cachedCell.Footprint.Area > 1 && _selectedCell != null &&
+                (_dragging || (_placeholderCell != null && _placeholderCell.activeInHierarchy)))
+            {
+                var anchor = _dragging ? _dragEndPos : _selectedCoordinate;
+                _portPreview.ShowFootprint(grid, _cachedCell.Footprint, anchor, _dragRotation ?? transform.rotation);
+            }
+            if (_cachedCell is ConnectableCellBaseAdapter && _dragging)
             {
                 foreach (var (target, preview) in _selectedRangeCells)
                 {
@@ -148,7 +154,8 @@ public class CellPlacerAdapter : MonoBehaviour
                         _portPreview.Show(grid, template, anchor, PlannedRotation(target), _previewHiddenOwners, null);
                 }
             }
-            else if (_placeholderCell != null && _placeholderCell.activeInHierarchy && !_missingExtractionSource &&
+            else if (_cachedCell is ConnectableCellBaseAdapter && _placeholderCell != null &&
+                _placeholderCell.activeInHierarchy && !_missingExtractionSource &&
                 _selectedCell is EmptyCellAdapter && CanPlaceAt(_selectedCoordinate.x, _selectedCoordinate.z) &&
                 FieldPrefab(_idlePreviewKind) is ConnectableCellBaseAdapter idleTemplate)
                 _portPreview.Show(grid, idleTemplate, _selectedCoordinate, transform.rotation, _previewHiddenOwners, null);
