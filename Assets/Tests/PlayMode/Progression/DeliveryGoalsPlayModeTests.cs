@@ -47,11 +47,22 @@ public sealed class DeliveryGoalsPlayModeTests : FactoryPlayModeScope
         Assert.That(_core.Deliveries, Is.SameAs(App)); Assert.That(_panel.SummaryView.Items[0].text, Does.Contain("段階 1/3"));
         _view.UpdateUIStatusWindow(_core); Assert.That(_panel.EquipmentText, Does.Contain("0/40"));
         Assert.That(_panel.EquipmentView.UpgradeButton.gameObject.activeSelf, Is.False);
+        Assert.That(_panel.SummaryView.Items.Skip(1).All(t => !t.raycastTarget), "raw resources have no shortcut");
         Receive(ResourceTypeDomain.Wood, 41);
         Assert.That(_panel.EquipmentText, Does.Contain("41/40")); Assert.That(_panel.SummaryView.Items.Any(t => t.text.Contains("41/40")), Is.True);
         Receive(ResourceTypeDomain.Stone, 40);
         Assert.That(App.Current.CompletedStages, Is.EqualTo(1)); Assert.That(_panel.EquipmentText, Does.Contain("加工投入"));
         Assert.That(_panel.SummaryView.Items[0].GetComponent<HudMotionAdapter>().IsAnimating, Is.True);
+        _panel.ShowPage(0);
+        var plank = _panel.SummaryView.Items.Single(t => t.text.Contains("板材")).GetComponent<Button>();
+        Assert.That(plank.isActiveAndEnabled);
+        plank.onClick.Invoke();
+        Assert.That(_panel.RecipeView.CurrentResource, Is.EqualTo(ResourceTypeDomain.Plank));
+        Assert.That(_view.StatusScroll.content, Is.SameAs(_layout.RecipeDetails));
+        Assert.That(_placer.PlacementEnabled, Is.False);
+        _view.CloseButton.onClick.Invoke();
+        Assert.That(_view.SelectedCell, Is.SameAs(_core));
+        Assert.That(_placer.PlacementEnabled);
         Assert.That(_initializer.Wallet.Current.Balance, Is.EqualTo(balance));
     }
 

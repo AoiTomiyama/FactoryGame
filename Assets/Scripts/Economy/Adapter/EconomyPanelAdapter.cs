@@ -57,16 +57,20 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
     private readonly Button[] _tabs = new Button[4];
     private readonly UnityAction[] _tabActions = new UnityAction[4];
     private UnityAction _closeAction;
+    private (int Page, bool Expanded)? _recipeReturn;
+    private Func<ResourceTypeDomain, bool> _hasRecipe;
+    private Action<ResourceTypeDomain> _openRecipe;
     public int SelectedPage { get; private set; }
     public bool IsExpanded => _expanded;
     public Button PageButton(int index) => _tabs[index];
     public Transform PlacementButtons => _pages[0].transform;
-    public string PlacementText => _placement != null ? _placement.text : "";
+    public string PlacementText { get; private set; } = "";
 
     public void ShowPage(int index)
     {
         if (index < 0 || index >= _pages.Length || _pages[index] == null)
             throw new ArgumentOutOfRangeException(nameof(index));
+        if (index != RecipePage) _recipeReturn = null;
         ActiveReference?.RememberScroll();
         SelectedPage = index;
         layout.Body.vertical = true;
@@ -77,7 +81,6 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
         else layout.Body.verticalNormalizedPosition = 1;
     }
     private OperationBarAdapter _operation;
-    private Text _placement;
     private string _equipmentActionLabel;
     private float _equipmentTextMinHeight;
     public string BalanceText => _summaryView != null ? _summaryView.BalanceText : "";
@@ -109,6 +112,8 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
             _view.StatusScroll, layout, catalog, false, UpdateReferenceDetail);
         EncyclopediaView = new RecipeReferenceViewAdapter((RectTransform)EncyclopediaContent, layout.EncyclopediaDetails,
             _view.StatusScroll, layout, catalog, true, UpdateReferenceDetail);
+        _recipeReturn = null;
+        DeliveryChanged(_deliveries.Current);
         UpdateReferenceDetail();
         ActiveReference?.RestoreScroll();
     }
@@ -116,7 +121,24 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
     private void UpdateReferenceDetail() =>
         _view.SetReferenceContent(_expanded && ActiveReference?.IsDetail == true ? ActiveReference.DetailContent : null);
 
-    private void CloseReference() => ActiveReference?.ClearSelection();
+    private bool HasRecipe(ResourceTypeDomain resource) => RecipeView?.CanOpen(resource) == true;
+
+    private void OpenRecipe(ResourceTypeDomain resource)
+    {
+        if (!HasRecipe(resource) || _firstPerson || SkillScreen.IsOpen) return;
+        if (SelectedPage != RecipePage || !_expanded) _recipeReturn = (SelectedPage, _expanded);
+        ShowPage(RecipePage);
+        RecipeView.Open(resource);
+    }
+
+    private void CloseReference()
+    {
+        ActiveReference?.ClearSelection();
+        if (_recipeReturn is not { } origin) return;
+        _recipeReturn = null;
+        ShowPage(origin.Page);
+        if (!origin.Expanded) SetExpanded(false);
+    }
 
     internal void ReleaseWorld()
     {
@@ -167,7 +189,10 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
     private void WalletChanged(CurrencyWalletApplication.Snapshot _) => Refresh();
     private void DeliveryChanged(DeliveryProgressApplication.Snapshot snapshot)
     {
-        _summaryView.SetItems(_deliveryView.Summary(snapshot));
+        var shortcuts = _deliveryView.SummaryResources(snapshot);
+        for (var i = 0; i < shortcuts.Length; i++)
+            if (!HasRecipe(shortcuts[i])) shortcuts[i] = ResourceTypeDomain.None;
+        _summaryView.SetItems(_deliveryView.Summary(snapshot), shortcuts, _openRecipe);
         // 納品達成で購入条件が変わるスキルも、次の選択操作を待たず更新する。
         Refresh();
     }
@@ -179,6 +204,7 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
     public void SetExpanded(bool expanded)
     {
         _expanded = expanded;
+        if (!expanded) _recipeReturn = null;
         layout.SetLeftExpanded(expanded);
         UpdateReferenceDetail();
         UpdatePlacementMode();
@@ -231,21 +257,10 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
 
     private void RefreshPlacement()
     {
-        if (_placer == null) return;
+        if (_placer == null || !_operation.Bar.gameObject.activeInHierarchy) return;
         var text = _placer.PreviewText.Replace(_placer.SelectedType.ToString(), SelectButtonBuilderAdapter.PlacementLabel(_placer.SelectedType));
-        var costs = _placer.PreviewMaterialCosts();
-        if (costs.Count != 0)
-        {
-            text += "\n" + string.Join("・", costs.Select(cost =>
-            {
-                var name = layout.Resources.GetResourceByType(cost.Resource).ResourceName;
-                var available = _placer.ConstructionStock.Available(cost.Resource);
-                var quantity = $"{name} {available}/{cost.Amount}";
-                return available < cost.Amount ? $"<color=#FFD269>! {quantity}</color>" : quantity;
-            }));
-        }
-        if (!string.IsNullOrEmpty(_placer.PlacementNotice)) text += "\n" + _placer.PlacementNotice;
-        if (_placement.text != text) _placement.text = text;
+        PlacementText = _operation.RenderPlacementQuote(text, _placer.PlacementNotice, _placer.PreviewMaterialCosts(),
+            _placer.ConstructionStock, layout.Resources, layout.TextRow, _hasRecipe, _openRecipe);
     }
     private void LateUpdate()
     {
@@ -290,7 +305,8 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
         _operation = FindAnyObjectByType<OperationBarAdapter>(FindObjectsInactive.Include);
         _cameraController = FindAnyObjectByType<CameraControllerAdapter>();
         if (_cameraController != null) _cameraController.FirstPersonChanged += SetFirstPersonMode;
-        _placement = _operation.PlacementInfo;
+        _hasRecipe = HasRecipe;
+        _openRecipe = OpenRecipe;
         _pages[0] = layout.Pages[0].gameObject;
         _pages[RecipePage] = layout.Pages[1].gameObject;
         _pages[EncyclopediaPage] = layout.EncyclopediaPage.gameObject;

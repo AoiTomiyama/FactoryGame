@@ -76,6 +76,36 @@ public sealed class RecipeReferenceViewAdapter : IDisposable
 
     public void ClearSelection() => Select(ResourceTypeDomain.None);
 
+    public bool CanOpen(ResourceTypeDomain resource) => _details.ContainsKey(resource);
+
+    public void Open(ResourceTypeDomain resource)
+    {
+        if (CanOpen(resource)) Select(resource);
+    }
+
+    internal static void BindShortcut(Text text, ResourceTypeDomain resource, Action<ResourceTypeDomain> open)
+    {
+        var linked = resource != ResourceTypeDomain.None;
+        var button = text.GetComponent<Button>();
+        if (linked && button == null)
+        {
+            button = text.gameObject.AddComponent<Button>();
+            button.targetGraphic = text;
+            var colors = button.colors;
+            colors.normalColor = new Color(.71f, .91f, 1);
+            colors.highlightedColor = colors.selectedColor = Color.white;
+            button.colors = colors;
+        }
+        if (button != null)
+        {
+            button.onClick.RemoveAllListeners();
+            button.enabled = linked;
+            if (linked) button.onClick.AddListener(() => open(resource));
+            else text.CrossFadeColor(Color.white, 0, true, true);
+        }
+        text.raycastTarget = linked;
+    }
+
     private void RefreshDetail()
     {
         _details.TryGetValue(CurrentResource, out var next);

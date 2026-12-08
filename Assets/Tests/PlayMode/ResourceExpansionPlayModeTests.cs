@@ -157,6 +157,26 @@ public sealed class ResourceExpansionHudPlayModeTests : FactoryPlayModeScope
             Assert.That(panel.PlacementText, Does.Contain($"板材 1234567890/{plankCost}")
                 .And.Contain($"<color=#FFD269>! 鉄インゴット 0/{ironCost}</color>").And.Not.Contain("! 板材"));
             Assert.That(bar.PlacementInfo.preferredHeight,Is.LessThanOrEqualTo(bar.PlacementInfo.rectTransform.rect.height+1));
+            var quoteRect = bar.PlacementInfo.rectTransform;
+            var rows = quoteRect.GetComponentsInChildren<Text>().Where(row => row != bar.PlacementInfo).ToArray();
+            foreach (var row in rows)
+            {
+                var bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(quoteRect, row.rectTransform);
+                Assert.That(bounds.max.x, Is.LessThanOrEqualTo(quoteRect.rect.xMax + 1), row.text);
+                Assert.That(bounds.min.y, Is.GreaterThanOrEqualTo(quoteRect.rect.yMin - 1), row.text);
+                Assert.That(row.preferredHeight, Is.LessThanOrEqualTo(row.rectTransform.rect.height + 1), row.text);
+            }
+            var placer = Object.FindAnyObjectByType<CellPlacerAdapter>();
+            var empty = GridFieldDatabaseAdapter.Instance.Owners.OfType<EmptyCellAdapter>().First();
+            placer.SelectGrid(empty.gameObject);
+            placer.PointerBegin();
+            rows.Single(row => row.text.Contains("鉄インゴット")).GetComponent<Button>().onClick.Invoke();
+            Assert.That(panel.RecipeView.CurrentResource, Is.EqualTo(ResourceTypeDomain.IronIngot));
+            Assert.That(placer.PlacementEnabled, Is.False);
+            Assert.That(placer.PreviewCount, Is.Zero);
+            TestScenes.Find<CellStatusViewAdapter>().CloseButton.onClick.Invoke();
+            Assert.That(placer.PlacementEnabled);
+            Assert.That(placer.SelectedType, Is.EqualTo(CellTypeDomain.AdvancedCrafter));
             var menu = layout.GetComponentsInChildren<CellSelectButtonUIAdapter>(true).Single(b => b.name == "ExtractorWoodSubMenuButton");
             var choices = layout.GetComponentsInChildren<CellSelectButtonUIAdapter>(true).Where(b => b.name.EndsWith("Choice")).ToArray();
             if (!choices.Any(b => b.gameObject.activeSelf)) menu.GetComponentInChildren<Button>(true).onClick.Invoke();

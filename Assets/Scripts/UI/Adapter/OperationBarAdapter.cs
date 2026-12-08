@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,6 +13,7 @@ public sealed class OperationBarAdapter : MonoBehaviour
     [SerializeField] private SaveSlotMenuAdapter saveSlotMenu;
     internal SaveSlotMenuAdapter SaveSlotMenu => saveSlotMenu;
     public Text PlacementInfo => placementInfo;
+    private readonly List<(Text Text, ResourceTypeDomain Shortcut)> _materialRows = new();
     public RectTransform WalkingHelp => walkingHelp;
     public Button WalkButton => walkButton;
     private bool _placementActive, _firstPerson;
@@ -31,6 +34,66 @@ public sealed class OperationBarAdapter : MonoBehaviour
     public Button RotateButton => rotateButton;
     public Button ViewButton => viewButton;
     public RectTransform Bar => bar;
+
+    internal string RenderPlacementQuote(string heading, string notice, IReadOnlyList<ResourceCostDomain> costs,
+        ConstructionStockApplication stock, ResourceDefinition resources, Text rowPrefab,
+        Func<ResourceTypeDomain, bool> hasRecipe, Action<ResourceTypeDomain> open)
+    {
+        var text = string.IsNullOrEmpty(notice) ? heading : heading + "\n" + notice;
+        placementInfo.alignment = costs.Count > 0 ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft;
+        if (placementInfo.text != text) placementInfo.text = text;
+        var quote = text;
+        var root = placementInfo.rectTransform;
+        var x = 0f;
+        var y = Mathf.Ceil(placementInfo.preferredHeight);
+        var line = 0f;
+        for (var i = 0; i < costs.Count; i++)
+        {
+            var cost = costs[i];
+            if (i == _materialRows.Count)
+            {
+                // 素材の数に応じて行を増やし、次の見積もりでも同じ行を使う。
+                var row = Instantiate(rowPrefab, root, false);
+                row.name = "PlacementMaterial";
+                row.font = placementInfo.font;
+                row.fontSize = placementInfo.fontSize;
+                row.raycastTarget = false;
+                var rect = row.rectTransform;
+                rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
+                _materialRows.Add((row, ResourceTypeDomain.None));
+            }
+            var (item, previous) = _materialRows[i];
+            item.alignment = TextAnchor.UpperLeft;
+            var resource = hasRecipe(cost.Resource) ? cost.Resource : ResourceTypeDomain.None;
+            if (previous != resource)
+            {
+                RecipeReferenceViewAdapter.BindShortcut(item, resource, open);
+                _materialRows[i] = (item, resource);
+            }
+            var available = stock.Available(cost.Resource);
+            var label = $"{resources.GetResourceByType(cost.Resource).ResourceName} {available}/{cost.Amount}";
+            if (available < cost.Amount) label = $"<color=#FFD269>! {label}</color>";
+            quote += "\n" + label;
+            var value = resource == ResourceTypeDomain.None ? label : label + "  ›";
+            if (item.text != value) item.text = value;
+            var width = Mathf.Min(root.rect.width, Mathf.Ceil(item.preferredWidth) + 2);
+            if (x > 0 && x + width > root.rect.width)
+            {
+                y += line;
+                x = line = 0;
+            }
+            var itemRect = item.rectTransform;
+            itemRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+            var height = Mathf.Max(resource == ResourceTypeDomain.None ? 0 : 24, Mathf.Ceil(item.preferredHeight));
+            itemRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            itemRect.anchoredPosition = new Vector2(x, -y);
+            x += width + 16;
+            line = Mathf.Max(line, height);
+            item.gameObject.SetActive(true);
+        }
+        for (var i = costs.Count; i < _materialRows.Count; i++) _materialRows[i].Text.gameObject.SetActive(false);
+        return quote;
+    }
     public void Configure(PlayerCursorBehaviourAdapter cursor, CameraControllerAdapter cameraController)
     {
         HudMotionAdapter.Reveal(bar);

@@ -59,14 +59,19 @@ public sealed class PersistentSummaryViewAdapter
         _income.text = text;
         UpdateLayout();
     }
-    public void SetItems(params string[] items)
+    public void SetItems(params string[] items) => SetItems(items, null, null);
+
+    internal void SetItems(string[] items, ResourceTypeDomain[] shortcuts, System.Action<ResourceTypeDomain> open)
     {
         _itemCount = items.Length;
         while (_items.Count < items.Length) _items.Add(CreateItem());
         for (var i = 0; i < _items.Count; i++)
         {
             _items[i].gameObject.SetActive(!_firstPerson && i < items.Length);
-            if (i < items.Length) _items[i].text = items[i];
+            var resource = shortcuts != null && i < shortcuts.Length ? shortcuts[i] : ResourceTypeDomain.None;
+            RecipeReferenceViewAdapter.BindShortcut(_items[i], resource, open);
+            if (i < items.Length)
+                _items[i].text = resource == ResourceTypeDomain.None ? items[i] : items[i] + "  ›";
         }
         UpdateLayout();
     }
@@ -99,7 +104,8 @@ public sealed class PersistentSummaryViewAdapter
             var rect = text.rectTransform;
             rect.anchorMin = rect.anchorMax = Vector2.up; rect.pivot = Vector2.up;
             rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
-            var height = Mathf.Max(28, Mathf.Ceil(text.preferredHeight));
+            var minimumHeight = text.TryGetComponent<Button>(out _) ? 32 : 28;
+            var height = Mathf.Max(minimumHeight, Mathf.Ceil(text.preferredHeight));
             rect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
             rect.anchoredPosition = new Vector2(12 + x, -y);
             rowHeight = Mathf.Max(rowHeight, height);

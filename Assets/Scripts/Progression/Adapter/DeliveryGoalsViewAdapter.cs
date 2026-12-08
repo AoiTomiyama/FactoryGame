@@ -20,6 +20,9 @@ public sealed class DeliveryGoalsViewAdapter
     public string[] Summary(DeliveryProgressApplication.Snapshot snapshot) => snapshot.IsComplete
         ? new[] { Heading(snapshot) }
         : new[] { Heading(snapshot) }.Concat(Stage(snapshot).Requirements.Select(r => Requirement(r, snapshot))).ToArray();
+    public ResourceTypeDomain[] SummaryResources(DeliveryProgressApplication.Snapshot snapshot) => snapshot.IsComplete
+        ? new[] { ResourceTypeDomain.None }
+        : new[] { ResourceTypeDomain.None }.Concat(Stage(snapshot).Requirements.Select(r => r.Resource)).ToArray();
     public void RenderDetails(EquipmentDetailsViewAdapter view, DeliveryProgressApplication.Snapshot snapshot, bool active)
     {
         view.Heading.gameObject.SetActive(true);
