@@ -206,6 +206,40 @@ public class CrafterCellAdapter : ConnectableCellBaseAdapter, IContainableApplic
 
     private RecipeRulesDomain.Output CaptureOutput() => new(ExportResourceType, ExportStorageAmount);
 
+    internal (int Inputs, bool Output) ReadWaitingRows()
+    {
+        if (!_isActivate || _operation != null || _resumeJob != null || recipeDatabase?.recipes == null) return default;
+        var inputs = CaptureInputs();
+        Array.Sort(inputs, (a, b) => a.Id.CompareTo(b.Id));
+        var output = CaptureOutput();
+        var bestMatch = -1;
+        var leastMissing = int.MaxValue;
+        var missingRows = 0;
+        var outputBlocked = false;
+        foreach (var definition in recipeDatabase.recipes)
+        {
+            if (definition == null || !definition.TryReadRecipe(out var recipe) ||
+                !RecipeRulesDomain.ValidIngredients(recipe) || recipe.Ingredients.Count > inputs.Length) continue;
+            var shortage = RecipeRulesDomain.InputShortage(recipe, inputs);
+            if (shortage.Missing == 0)
+            {
+                if (RecipeRulesDomain.CanProduce(output, ExporterCapacity, recipe.ResultType, recipe.ResultAmount))
+                    return default;
+                outputBlocked = true;
+            }
+            else if (shortage.MatchingTypes > bestMatch ||
+                     (shortage.MatchingTypes == bestMatch && shortage.Missing < leastMissing))
+            {
+                bestMatch = shortage.MatchingTypes;
+                leastMissing = shortage.Missing;
+                missingRows = shortage.MissingRows;
+            }
+            else if (shortage.MatchingTypes == bestMatch && shortage.Missing == leastMissing)
+                missingRows &= shortage.MissingRows;
+        }
+        return outputBlocked ? (0, true) : (missingRows, false);
+    }
+
     private bool TryStartOperation(out CraftingOperationApplication operation, out float seconds)
     {
         operation = null;

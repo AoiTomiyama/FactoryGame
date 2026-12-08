@@ -67,43 +67,87 @@ public static class RecipeRulesDomain
         int outputCapacity, out RecipePlanDomain plan)
     {
         plan = null;
-        if (recipe == null || recipe.Ingredients.Count == 0 || !ValidInputs(inputs) ||
+        if (!ValidIngredients(recipe) || !ValidInputs(inputs) ||
             !CanProduce(output, outputCapacity, recipe.ResultType, recipe.ResultAmount)) return false;
-        var order = new int[recipe.Ingredients.Count];
-        for (var i = 0; i < order.Length; i++)
-        {
-            var ingredient = recipe.Ingredients[i];
-            if (!ValidType(ingredient.Type) || ingredient.Amount <= 0) return false;
-            order[i] = i;
-        }
-        if (order.Length > inputs.Count) return false;
-
-        // 同種の入力は数量が大きい材料条件から割り当てる。最小の適合入力を使うことで、
-        // 小さい条件が大きい入力を先取りして後の条件を不成立にすることを防ぐ。
-        Array.Sort(order, (a, b) =>
-        {
-            var amountOrder = recipe.Ingredients[b].Amount.CompareTo(recipe.Ingredients[a].Amount);
-            return amountOrder != 0 ? amountOrder : a.CompareTo(b);
-        });
+        if (recipe.Ingredients.Count > inputs.Count) return false;
         var used = new bool[inputs.Count];
-        var consumptions = new RecipePlanDomain.Consumption[order.Length];
-        foreach (var ingredientIndex in order)
+        var consumptions = new RecipePlanDomain.Consumption[recipe.Ingredients.Count];
+        foreach (var ingredientIndex in IngredientOrder(recipe))
         {
             var ingredient = recipe.Ingredients[ingredientIndex];
-            var selected = -1;
-            for (var i = 0; i < inputs.Count; i++)
-            {
-                var input = inputs[i];
-                if (used[i] || input.Type != ingredient.Type || input.Amount < ingredient.Amount) continue;
-                if (selected < 0 || input.Amount < inputs[selected].Amount ||
-                    (input.Amount == inputs[selected].Amount && input.Id < inputs[selected].Id)) selected = i;
-            }
+            var selected = FindInput(ingredient, inputs, used);
             if (selected < 0) return false;
             used[selected] = true;
             consumptions[ingredientIndex] = new RecipePlanDomain.Consumption(
                 inputs[selected].Id, ingredient.Type, ingredient.Amount);
         }
         plan = new RecipePlanDomain(consumptions, recipe.ResultType, recipe.ResultAmount);
+        return true;
+    }
+
+    private static int[] IngredientOrder(Recipe recipe)
+    {
+        // 大きい材料条件から割り当て、小さい条件が適合する入力を先取りしないようにする。
+        var order = new int[recipe.Ingredients.Count];
+        for (var i = 0; i < order.Length; i++) order[i] = i;
+        Array.Sort(order, (a, b) =>
+        {
+            var comparison = recipe.Ingredients[b].Amount.CompareTo(recipe.Ingredients[a].Amount);
+            return comparison != 0 ? comparison : a.CompareTo(b);
+        });
+        return order;
+    }
+
+    private static int FindInput(Ingredient ingredient, IReadOnlyList<Input> inputs, bool[] used)
+    {
+        var selected = -1;
+        for (var i = 0; i < inputs.Count; i++)
+        {
+            var input = inputs[i];
+            if (used[i] || input.Type != ingredient.Type || input.Amount < ingredient.Amount) continue;
+            if (selected < 0 || input.Amount < inputs[selected].Amount ||
+                (input.Amount == inputs[selected].Amount && input.Id < inputs[selected].Id)) selected = i;
+        }
+        return selected;
+    }
+
+    internal static (int Missing, int MatchingTypes, int MissingRows) InputShortage(Recipe recipe, IReadOnlyList<Input> inputs)
+    {
+        var used = new bool[inputs.Count];
+        var missing = new List<Ingredient>();
+        foreach (var index in IngredientOrder(recipe))
+        {
+            var ingredient = recipe.Ingredients[index];
+            var selected = FindInput(ingredient, inputs, used);
+            if (selected >= 0) used[selected] = true;
+            else missing.Add(ingredient);
+        }
+        var matchingTypes = recipe.Ingredients.Count - missing.Count;
+        var missingRows = 0;
+        foreach (var ingredient in missing)
+        {
+            var selected = -1;
+            var best = int.MaxValue;
+            for (var i = 0; i < inputs.Count; i++)
+            {
+                if (used[i]) continue;
+                var rank = inputs[i].Type == ingredient.Type ? 0 : inputs[i].Type == ResourceTypeDomain.None ? 1 : 2;
+                if (rank >= best) continue;
+                selected = i;
+                best = rank;
+            }
+            used[selected] = true;
+            missingRows |= 1 << selected;
+            if (best == 0) matchingTypes++;
+        }
+        return (missing.Count, matchingTypes, missingRows);
+    }
+
+    internal static bool ValidIngredients(Recipe recipe)
+    {
+        if (recipe == null || recipe.Ingredients.Count == 0) return false;
+        foreach (var ingredient in recipe.Ingredients)
+            if (!ValidType(ingredient.Type) || ingredient.Amount <= 0) return false;
         return true;
     }
 
@@ -132,7 +176,7 @@ public static class RecipeRulesDomain
         return true;
     }
 
-    private static bool CanProduce(Output output, int capacity, ResourceTypeDomain type, int amount)
+    internal static bool CanProduce(Output output, int capacity, ResourceTypeDomain type, int amount)
         => ValidType(type) && amount > 0 && capacity >= 0 && output.Amount >= 0 &&
            output.Amount <= capacity && amount <= capacity - output.Amount &&
            (output.Amount == 0 || (ValidType(output.Type) && output.Type == type));

@@ -18,7 +18,8 @@ public class StorageUIStatusRowAdapter : GaugeUIStatusRowAdapter
         }
 
         Gauge.fillAmount = storageData.Max > 0 ? storageData.Current / storageData.Max : 0;
-        GaugeText.text = $"{storageData.Current}/{storageData.Max}";
+        var amount = $"{storageData.Current}/{storageData.Max}";
+        GaugeText.text = storageData.Warning ? $"<color=#FFD269>! {amount}</color>" : amount;
 
         resourceIcon.enabled = storageData.ResourceTypeDomain != ResourceTypeDomain.None;
         if (storageData.ResourceTypeDomain == ResourceTypeDomain.None)

@@ -31,7 +31,8 @@ public sealed class HudStatusRowAdapter : UIStatusRowBaseAdapter
                 var resource = _resources != null ? _resources.GetResourceByType(stock.ResourceTypeDomain) : default;
                 _icon.sprite = resource.Icon;
                 _icon.gameObject.SetActive(resource.Icon != null);
-                _value.text = $"{resource.ResourceName} {stock.Current}/{stock.Max}";
+                var amount = $"{resource.ResourceName} {stock.Current}/{stock.Max}";
+                _value.text = stock.Warning ? $"<color=#FFD269>! {amount}</color>" : amount;
                 SetGauge(stock);
                 break;
             case GaugeElementDataApplication gauge:

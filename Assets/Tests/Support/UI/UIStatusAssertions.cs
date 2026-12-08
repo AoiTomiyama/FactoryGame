@@ -316,16 +316,29 @@ public static class UIStatusAssertions
         Require(Fill(view, LabelEnumApplication.Progress) == 0, "idle zero-duration progress is finite");
         Require(crafter.AllocateStorage(1, 2, ResourceTypeDomain.Stone) &&
                 crafter.AllocateStorage(0, 2, ResourceTypeDomain.Wood), "craft inputs reserve");
-        crafter.StoreResource(1, 2); crafter.StoreResource(0, 2);
+        crafter.StoreResource(0, 2);
+        Require(GaugeText(view, LabelEnumApplication.LeftStorage) == "2/10" &&
+                GaugeText(view, LabelEnumApplication.RightStorage).Contains("! 0/10"),
+            "only the missing input is highlighted");
+        crafter.StoreResource(1, 2);
         Require(GaugeText(view, LabelEnumApplication.LeftStorage) == "2/10", "craft input notification reaches UI");
         await Wait(() => Fill(view, LabelEnumApplication.Progress) > 0);
         await Wait(() => crafter.ExportStorageAmount == 2);
         Require(GaugeText(view, LabelEnumApplication.OutputStorage) == "2/2" &&
-                GaugeText(view, LabelEnumApplication.LeftStorage) == "0/10" &&
+                GaugeText(view, LabelEnumApplication.LeftStorage).Contains("! 0/10") &&
                 Fill(view, LabelEnumApplication.Progress) == 0, "craft completion publishes the full committed state");
         var before = crafter.ExportStorageAmount;
         for (var i = 0; i < 5; i++) view.UpdateUI();
         Require(crafter.ExportStorageAmount == before, "re-render cannot produce or consume resources");
+        Require(crafter.AllocateStorage(1, 2, ResourceTypeDomain.Stone) &&
+                crafter.AllocateStorage(0, 2, ResourceTypeDomain.Wood), "second batch fits the inputs");
+        crafter.StoreResource(1, 2); crafter.StoreResource(0, 2);
+        Require(GaugeText(view, LabelEnumApplication.OutputStorage).Contains("! 2/2") &&
+                GaugeText(view, LabelEnumApplication.LeftStorage) == "2/10" &&
+                GaugeText(view, LabelEnumApplication.RightStorage) == "2/10", "only the blocked output is highlighted");
+        Require(crafter.TryExport(2, 2, out _, out _), "remove the full output");
+        await Wait(() => Fill(view, LabelEnumApplication.Progress) > 0);
+        Require(!GaugeText(view, LabelEnumApplication.OutputStorage).Contains("!"), "warning clears on resume");
         view.SetStatusWindowActive(false);
         UnityEngine.Object.Destroy(gridObject); await UniTask.Yield();
     }

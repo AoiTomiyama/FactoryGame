@@ -41,6 +41,7 @@ public class GaugeElementDataApplication : UIElementDataBaseApplication
 public class StorageElementDataApplication : GaugeElementDataApplication
 {
     public ResourceTypeDomain ResourceTypeDomain;
+    public bool Warning;
 
     public StorageElementDataApplication(string statusName, int max) : base(statusName, max)
     {

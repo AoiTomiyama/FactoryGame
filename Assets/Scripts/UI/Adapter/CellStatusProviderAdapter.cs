@@ -61,19 +61,22 @@ public static class CellStatusProviderAdapter
             case CrafterCellAdapter crafter:
                 if (label == LabelEnumApplication.Progress) return Progress(crafter.ElapsedProcessTime, crafter.ProcessTime);
                 if (label == LabelEnumApplication.OutputStorage)
-                    return Stock(crafter.ExportResourceType, crafter.ExportStorageAmount, crafter.ExporterCapacity);
+                    return Stock(crafter.ExportResourceType, crafter.ExportStorageAmount, crafter.ExporterCapacity,
+                        crafter.ReadWaitingRows().Output);
                 if (label == LabelEnumApplication.LeftStorage || label == LabelEnumApplication.RightStorage)
                 {
-                    var input = crafter.GetInputAt(label == LabelEnumApplication.LeftStorage ? 0 : 1);
-                    return Stock(input.Type, input.Amount, crafter.IngredientCapacity);
+                    var index = label == LabelEnumApplication.LeftStorage ? 0 : 1;
+                    var input = crafter.GetInputAt(index);
+                    return Stock(input.Type, input.Amount, crafter.IngredientCapacity,
+                        (crafter.ReadWaitingRows().Inputs & (1 << index)) != 0);
                 }
                 throw Unsupported(label);
             default: throw Unsupported(label);
         }
     }
 
-    private static StorageElementDataApplication Stock(ResourceTypeDomain type, int amount, int max)
-        => new("", max) { Current = amount, GaugeText = $"{amount}/{max}", ResourceTypeDomain = type };
+    private static StorageElementDataApplication Stock(ResourceTypeDomain type, int amount, int max, bool warning = false)
+        => new("", max) { Current = amount, GaugeText = $"{amount}/{max}", ResourceTypeDomain = type, Warning = warning };
     private static GaugeElementDataApplication Gauge(float current, float max, string text)
         => new("", 1) { Current = current, Max = max, GaugeText = text };
     private static GaugeElementDataApplication Progress(float elapsed, float seconds)
