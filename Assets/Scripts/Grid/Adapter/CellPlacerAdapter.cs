@@ -18,6 +18,7 @@ public class CellPlacerAdapter : MonoBehaviour
     private Quaternion? _dragRotation;
     private readonly HashSet<(CellBaseAdapter cell, GameObject placeholder)> _selectedRangeCells = new();
     private readonly HashSet<CellBaseAdapter> _previewHiddenOwners = new();
+    private PlacementPortPreviewAdapter _portPreview;
     private Vector3Int _dragBeginPos;
     private Vector3Int _dragEndPos;
     private CellTypeDomain _selectedType;
@@ -124,6 +125,35 @@ public class CellPlacerAdapter : MonoBehaviour
     {
         RefreshIdlePreview();
         if (!_dragging) UpdateIdleExtractionSource();
+        UpdatePortPreview();
+    }
+
+    private void UpdatePortPreview()
+    {
+        _portPreview?.Begin();
+        if (_placementEnabled && !_clearingMode && !_placing && _cachedCell is ConnectableCellBaseAdapter &&
+            GridFieldDatabaseAdapter.Instance is { } grid)
+        {
+            _portPreview ??= new PlacementPortPreviewAdapter(transform);
+            if (_dragging)
+            {
+                foreach (var (target, preview) in _selectedRangeCells)
+                {
+                    if (!preview.activeSelf || FieldPrefab(PlannedKind(target)) is not ConnectableCellBaseAdapter template) continue;
+                    var anchor = new Vector3Int(target.XIndex, 0, target.ZIndex);
+                    if (_routeChanges.TryGetValue(target, out var change))
+                        _portPreview.Show(grid, template, anchor, change.Rotation, _previewHiddenOwners,
+                            (ConnectableCellBaseAdapter)target, change.After);
+                    else
+                        _portPreview.Show(grid, template, anchor, PlannedRotation(target), _previewHiddenOwners, null);
+                }
+            }
+            else if (_placeholderCell != null && _placeholderCell.activeInHierarchy && !_missingExtractionSource &&
+                _selectedCell is EmptyCellAdapter && CanPlaceAt(_selectedCoordinate.x, _selectedCoordinate.z) &&
+                FieldPrefab(_idlePreviewKind) is ConnectableCellBaseAdapter idleTemplate)
+                _portPreview.Show(grid, idleTemplate, _selectedCoordinate, transform.rotation, _previewHiddenOwners, null);
+        }
+        _portPreview?.End();
     }
 
     private void UpdateIdleExtractionSource()
@@ -182,6 +212,7 @@ public class CellPlacerAdapter : MonoBehaviour
         if (!_placementEnabled || !_dragging) return;
         _placementNotice = _overlap ? "既存セルと重なっています" : "";
         _dragging = false; ReplaceRangedCells();
+        _portPreview?.Clear();
         UpdateIdlePreviewVisibility();
     }
     public void TransferDataToUI() => CellStatusViewAdapter.Instance.UpdateUIStatusWindow(_selectedCell);
@@ -434,6 +465,7 @@ public class CellPlacerAdapter : MonoBehaviour
 
     private void ClearRange()
     {
+        _portPreview?.Clear();
         RestorePreviewModels();
         foreach (var (cell, placeholder) in _selectedRangeCells)
         {
@@ -656,7 +688,13 @@ public class CellPlacerAdapter : MonoBehaviour
         // Debug.LogWarning($"CellTypeDomain {_selectedCellType} の情報が見つかりません。");
     }
 
-    private void OnDisable() { if (!_placing) ClearRange(); }
+    private void OnDisable()
+    {
+        _portPreview?.Clear();
+        if (!_placing) ClearRange();
+    }
+
+    private void OnDestroy() => _portPreview?.DestroyMesh();
 
     public void SelectClearing()
     {

@@ -30,12 +30,13 @@ public abstract class ConnectableCellBaseAdapter : CellBaseAdapter
     protected event Action<Connection> OnGetConnectedCell;
     protected event Action<CellBaseAdapter> OnLostConnectedCell;
 
-    protected Vector3Int DirectionEnumToVector(DirectionsDomain direction) => direction switch
+    protected Vector3Int DirectionEnumToVector(DirectionsDomain direction) => PortDirection(direction, transform.rotation);
+    internal static Vector3Int PortDirection(DirectionsDomain direction, Quaternion rotation) => direction switch
     {
-        DirectionsDomain.Forward => transform.forward.ToCardinalDirection(),
-        DirectionsDomain.Back => -transform.forward.ToCardinalDirection(),
-        DirectionsDomain.Right => transform.right.ToCardinalDirection(),
-        DirectionsDomain.Left => -transform.right.ToCardinalDirection(),
+        DirectionsDomain.Forward => (rotation * Vector3.forward).ToCardinalDirection(),
+        DirectionsDomain.Back => -(rotation * Vector3.forward).ToCardinalDirection(),
+        DirectionsDomain.Right => (rotation * Vector3.right).ToCardinalDirection(),
+        DirectionsDomain.Left => -(rotation * Vector3.right).ToCardinalDirection(),
         _ => Vector3Int.zero
     };
     public Vector3Int PortDirection(int id) => DirectionEnumToVector(ports.First(p => p.Id == id).Facing);
@@ -45,10 +46,11 @@ public abstract class ConnectableCellBaseAdapter : CellBaseAdapter
         return transform.TransformPoint(new Vector3(port.Cell.x, 0, port.Cell.y));
     }
     protected virtual CellPortUseDomain PortUse(CellPortDefinition port) => port.Use;
-    protected static CellPortUseDomain RoutePortUse(CellPortDefinition port, ConveyorRouteRulesDomain.Route route)
+    internal static CellPortUseDomain RoutePortUse(CellPortDefinition port, ConveyorRouteRulesDomain.Route route)
         => ((route.Inputs & port.Facing) != 0 ? CellPortUseDomain.Input : 0) |
            ((route.Outputs & port.Facing) != 0 ? CellPortUseDomain.Output : 0);
     public bool HasPort(int id, CellPortUseDomain use) => ports.Any(p => p.Id == id && (PortUse(p) & use) == use);
+    internal CellPortUseDomain EffectivePortUse(CellPortDefinition port) => PortUse(port);
 
     // 1マスの送り元も、受け取り先の基準位置ではなく接した外周マスで入力IDを決める。
     protected int TargetPortId(CellBaseAdapter target, Vector3Int direction)
@@ -103,28 +105,38 @@ public abstract class ConnectableCellBaseAdapter : CellBaseAdapter
             var position = Vector3Int.RoundToInt(PortPosition(port.Id));
             var direction = PortDirection(port.Id);
             var other = position + direction;
-            if (!grid.IsWithinBounds(other.x, other.z) ||
-                grid.GetCell(other.x, other.z) is not ConnectableCellBaseAdapter neighbor ||
-                neighbor == this || !neighbor._connected) continue;
-            foreach (var remote in neighbor.Ports)
-            {
-                if (neighbor.PortDirection(remote.Id) != -direction ||
-                    Vector3Int.RoundToInt(neighbor.PortPosition(remote.Id)) != other ||
-                    !Compatible(PortUse(port), neighbor.PortUse(remote)) || _connections.ContainsKey(port.Id) ||
-                    neighbor._connections.ContainsKey(remote.Id)) continue;
-                var here = new Connection { Owner = this, Neighbor = neighbor, PortId = port.Id, NeighborPortId = remote.Id };
-                var there = new Connection { Owner = neighbor, Neighbor = this, PortId = remote.Id, NeighborPortId = port.Id };
-                // 双方の接点を確定してから通知する。
-                _connections.Add(port.Id, here);
-                neighbor._connections.Add(remote.Id, there);
-                OnGetConnectedCell?.Invoke(here);
-                neighbor.OnGetConnectedCell?.Invoke(there);
-            }
+            if (_connections.ContainsKey(port.Id) || !grid.IsWithinBounds(other.x, other.z) ||
+                grid.GetCell(other.x, other.z) is not ConnectableCellBaseAdapter neighbor || neighbor == this ||
+                neighbor.FindConnectablePort(other, -direction, PortUse(port), null) is not { } remote) continue;
+            var here = new Connection { Owner = this, Neighbor = neighbor, PortId = port.Id, NeighborPortId = remote.Id };
+            var there = new Connection { Owner = neighbor, Neighbor = this, PortId = remote.Id, NeighborPortId = port.Id };
+            // 双方の接点を確定してから通知する。
+            _connections.Add(port.Id, here);
+            neighbor._connections.Add(remote.Id, there);
+            OnGetConnectedCell?.Invoke(here);
+            neighbor.OnGetConnectedCell?.Invoke(there);
         }
     }
-    private static bool Compatible(CellPortUseDomain a, CellPortUseDomain b) =>
-        (a & CellPortUseDomain.Output) != 0 && (b & CellPortUseDomain.Input) != 0 ||
-        (a & CellPortUseDomain.Input) != 0 && (b & CellPortUseDomain.Output) != 0;
+
+    internal CellPortDefinition? FindConnectablePort(Vector3Int position, Vector3Int facing, CellPortUseDomain requested,
+        ConnectableCellBaseAdapter replacing)
+    {
+        if (!_connected) return null;
+        foreach (var port in ports)
+        {
+            if (PortDirection(port.Id) != facing || Vector3Int.RoundToInt(PortPosition(port.Id)) != position ||
+                MatchingPortUse(requested, PortUse(port)) == 0) continue;
+            // 置き換える設備との接続枠は、古い設備の切断時に空く。
+            if (!_connections.TryGetValue(port.Id, out var current) ||
+                (replacing != null && ReferenceEquals(current.Neighbor, replacing)))
+                return port;
+        }
+        return null;
+    }
+
+    internal static CellPortUseDomain MatchingPortUse(CellPortUseDomain from, CellPortUseDomain to) =>
+        ((from & CellPortUseDomain.Output) != 0 && (to & CellPortUseDomain.Input) != 0 ? CellPortUseDomain.Output : 0) |
+        ((from & CellPortUseDomain.Input) != 0 && (to & CellPortUseDomain.Output) != 0 ? CellPortUseDomain.Input : 0);
 
     private void DisconnectAdjacentCells()
     {

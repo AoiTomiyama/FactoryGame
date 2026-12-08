@@ -480,6 +480,62 @@ public sealed class AutomaticConveyorPlayModeTests : FactoryPlayModeScope
 [TestFixture,Category("AutomaticConveyor")]
 public sealed class AutomaticConveyorPlacementPlayModeTests : FactoryPlayModeScope
 {
+    [UnityTest] public IEnumerator RotatedMultiCellPreviewMatchesInstalledPorts() => VerifyMultiCellPorts().ToCoroutine();
+
+    private static async UniTask VerifyMultiCellPorts()
+    {
+        var grid = GridFieldDatabaseAdapter.Instance;
+        var placer = TestScenes.Find<CellPlacerAdapter>();
+        var game = TestScenes.Find<GameInitializerAdapter>();
+        TestScenes.Find<EconomyPanelAdapter>().ShowPage(0);
+        var template = (CrafterCellAdapter)placer.FieldPrefab(CellTypeDomain.AdvancedCrafter);
+        var rotation = Quaternion.Euler(0, 90, 0);
+        var sockets = new[] { new Vector3Int(-1, 0, 0), new Vector3Int(-1, 0, -2), new Vector3Int(2, 0, -1) };
+        var cell = grid.Owners.OfType<EmptyCellAdapter>().First(candidate =>
+            template.Footprint.Coordinates(candidate.XIndex, candidate.ZIndex, 1)
+                .Concat(sockets.Select(offset => (candidate.XIndex + offset.x, candidate.ZIndex + offset.z)))
+                .All(p => grid.IsWithinBounds(p.Item1, p.Item2) && grid.GetCell(p.Item1, p.Item2) is EmptyCellAdapter));
+        var origin = new Vector3Int(cell.XIndex, 0, cell.ZIndex);
+        foreach (var offset in sockets)
+        {
+            var pos = origin + offset;
+            var old = grid.GetCell(pos.x, pos.z);
+            var belt = Object.Instantiate(placer.FieldPrefab(CellTypeDomain.Conveyor), pos, rotation, grid.transform);
+            Assert.That(grid.TryReplaceCells(new[] { belt }, grid.CaptureCells(new[] { (pos.x, pos.z) })));
+            old.gameObject.SetActive(false);
+            Object.Destroy(old.gameObject);
+            belt.InitializeSystem();
+        }
+        Assert.That(game.Prices.TryGetMaterialCosts(CellTypeDomain.AdvancedCrafter, 1, out var costs));
+        foreach (var cost in costs)
+        {
+            Assert.That(game.ConstructionStock.TryReserveDeposit(cost.Resource, cost.Amount, out var deposit));
+            Assert.That(deposit.TryCommit());
+        }
+        placer.transform.rotation = rotation;
+        placer.SetSelectedCellType(CellTypeDomain.AdvancedCrafter);
+        placer.SelectGrid(cell.gameObject);
+        await UniTask.DelayFrame(2);
+        var markers = placer.transform.Cast<Transform>()
+            .Where(child => child.gameObject.activeSelf && child.name.StartsWith("PlacementPort")).ToArray();
+        Assert.That(markers.Count(marker => marker.name == "PlacementPortInput"), Is.EqualTo(2));
+        Assert.That(markers.Count(marker => marker.name == "PlacementPortOutput"), Is.EqualTo(1));
+        var previewEdges = markers.Select(marker => new Vector2(marker.position.x, marker.position.z)).ToArray();
+
+        placer.SetPlacementEnabled(false);
+        Assert.That(markers.All(marker => !marker.gameObject.activeSelf));
+        placer.SetPlacementEnabled(true);
+        placer.PointerBegin(); placer.PointerDrag(); placer.PointerEnd();
+        Assert.That(placer.LastPlacedCount, Is.EqualTo(1));
+        var placed = (CrafterCellAdapter)grid.GetCell(origin.x, origin.z);
+        Assert.That(placed.Connections.Count, Is.EqualTo(3));
+        foreach (var link in placed.Connections.Values)
+        {
+            var edge = placed.PortPosition(link.PortId) + (Vector3)link.Direction * .5f;
+            Assert.That(previewEdges.Any(p => Vector2.Distance(p, new Vector2(edge.x, edge.z)) < .01f));
+        }
+    }
+
     protected override bool NeedsMainScene=>true;
     [UnityTest] public IEnumerator UnifiedToolMatchesPreviewAndChargesOnePrice()=>VerifyPlacement().ToCoroutine();
     [UnityTest] public IEnumerator DragConvertsABeltWithAnIncomingReservationAndPreservesItsDirection() => VerifyRouteDrag(false).ToCoroutine();
@@ -598,15 +654,38 @@ public sealed class AutomaticConveyorPlacementPlayModeTests : FactoryPlayModeSco
         var panel=Object.FindAnyObjectByType<EconomyPanelAdapter>();panel.ShowPage(0);
         void Place(CellTypeDomain type,int x,int z,float angle=0)
         { placer.transform.rotation=Quaternion.Euler(0,angle,0);placer.SetSelectedCellType(type);placer.SelectGrid(grid.GetCell(x,z).gameObject);placer.PointerBegin();placer.PointerDrag();placer.PointerEnd();Assert.That(placer.LastPlacedCount,Is.EqualTo(1)); }
+        // 初期設備の隣を避け、採取設備との接続だけを調べる。
+        bool NoExistingPort(int x, int z) =>
+            !grid.IsWithinBounds(x, z) || grid.GetCell(x, z) is not ConnectableCellBaseAdapter;
         var strip=grid.Owners.OfType<EmptyCellAdapter>().First(c=>c.ZIndex>0 && grid.IsWithinBounds(c.XIndex,c.ZIndex+2) &&
             grid.GetCell(c.XIndex,c.ZIndex-1) is ResourceCellAdapter { ResourceTypeDomain: ResourceTypeDomain.Wood } &&
-            grid.GetCell(c.XIndex,c.ZIndex+1) is EmptyCellAdapter && grid.GetCell(c.XIndex,c.ZIndex+2) is EmptyCellAdapter);
+            grid.GetCell(c.XIndex,c.ZIndex+1) is EmptyCellAdapter && grid.GetCell(c.XIndex,c.ZIndex+2) is EmptyCellAdapter &&
+            NoExistingPort(c.XIndex-1,c.ZIndex+1) && NoExistingPort(c.XIndex+1,c.ZIndex+1) &&
+            NoExistingPort(c.XIndex-1,c.ZIndex+2) && NoExistingPort(c.XIndex+1,c.ZIndex+2) &&
+            NoExistingPort(c.XIndex,c.ZIndex+3));
         var x=strip.XIndex;var z=strip.ZIndex;
         Place(CellTypeDomain.ExtractorWood,x,z,180);
         placer.transform.rotation=Quaternion.identity;placer.SetSelectedCellType(CellTypeDomain.Conveyor);placer.SelectGrid(grid.GetCell(x,z+1).gameObject);
         var preview=(GameObject)typeof(CellPlacerAdapter).GetField("_placeholderCell",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(placer);
         Assert.That(preview.name,Does.Contain("ExportConveyor"));
+        Transform[] PortMarkers() => placer.transform.Cast<Transform>()
+            .Where(child => child.gameObject.activeSelf && child.name.StartsWith("PlacementPort")).ToArray();
+        await UniTask.DelayFrame(2);
+        var intake = PortMarkers().Single();
+        Assert.That(intake.name, Is.EqualTo("PlacementPortInput"));
+        Assert.That(intake.position.z, Is.EqualTo(z + .5f).Within(.001f));
+        Assert.That(intake.forward, Is.EqualTo(Vector3.forward));
+        Assert.That(intake.GetComponent<MeshRenderer>().sharedMaterial.shader.name, Does.Contain("Unlit"));
+        Assert.That(intake.GetComponent<Collider>(), Is.Null);
+        placer.transform.rotation = Quaternion.Euler(0, 180, 0);
+        await UniTask.DelayFrame(2);
+        Assert.That(PortMarkers(), Is.Empty, "a belt cannot pull stock from its front");
+        placer.transform.rotation = Quaternion.identity;
+        await UniTask.DelayFrame(2);
+        Assert.That(PortMarkers().Single(), Is.SameAs(intake), "rotation reuses the marker");
         placer.PointerBegin();placer.SelectGrid(grid.GetCell(x,z+2).gameObject);placer.PointerDrag();
+        await UniTask.DelayFrame(2);
+        Assert.That(PortMarkers().Single(), Is.SameAs(intake), "the marker survives a valid drag");
         var previews = (IEnumerable<(CellBaseAdapter cell, GameObject placeholder)>)typeof(CellPlacerAdapter)
             .GetField("_selectedRangeCells", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(placer);
         foreach (var (cell, placeholder) in previews)
@@ -617,7 +696,9 @@ public sealed class AutomaticConveyorPlacementPlayModeTests : FactoryPlayModeSco
             Assert.That(markers.All(marker => marker.gameObject.activeInHierarchy && marker.forward == Vector3.forward));
         }
         placer.PointerEnd();
+        Assert.That(PortMarkers(), Is.Empty);
         Assert.That(placer.LastPlacedCount,Is.EqualTo(2));Assert.That(placer.LastPlacementCost,Is.EqualTo(10));Assert.That(initializer.Wallet.Current.Balance,Is.EqualTo(70));
+        Assert.That(((ConveyorCellAdapter)grid.GetCell(x,z+1)).Connections.Values.Any(link => link.Neighbor == grid.GetCell(x,z)));
         Assert.That(((ConveyorCellAdapter)grid.GetCell(x,z+1)).IsExportConveyor);Assert.That(((ConveyorCellAdapter)grid.GetCell(x,z+2)).IsExportConveyor,Is.False);
         Assert.That(placer.SelectedType,Is.EqualTo(CellTypeDomain.Conveyor));
         Assert.That(panel.PlacementButtons.GetComponentsInChildren<CellSelectButtonUIAdapter>(true).Any(b=>b.name=="ExportConveyorButton"),Is.False);
