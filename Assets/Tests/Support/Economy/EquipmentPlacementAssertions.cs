@@ -128,8 +128,23 @@ public static class EquipmentPlacementAssertions
             placer.SelectGrid(strip.gameObject);
             Require(!Get<GameObject>(placer, "_placeholderCell").transform.Find("Model/ExtractionSourceMarker").gameObject.activeSelf &&
                 placer.PlacementNotice.Contains("採取元"), "missing source warns before payment");
+            var previewBase = Get<GameObject>(placer, "_placeholderCell").transform.Find("Model").GetComponent<Renderer>();
+            var tint = new MaterialPropertyBlock();
+            previewBase.GetPropertyBlock(tint);
+            var red = tint.GetColor("_BaseColor");
+            Require(red.r > red.g && red.r > red.b, "invalid extraction base is red");
+            var operation = TestScenes.Find<OperationBarAdapter>();
+            operation.SetPlacementActive(true);
             placer.PointerBegin(); placer.PointerDrag();
-            Require(placer.PreviewCount == 0 && placer.PreviewCost == 0, "no source is excluded from the quote");
+            await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+            Require(operation.PlacementInfo.text.EndsWith("\n<color=#FF5447>採取元がありません</color>"), "only the reason flashes red");
+            await UniTask.Delay(480, ignoreTimeScale: true);
+            await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+            Require(operation.PlacementInfo.text.EndsWith("\n採取元がありません"), "warning returns to normal");
+            placer.SelectGrid(anchor.gameObject);
+            placer.transform.rotation = Quaternion.Euler(0, sourceSite.Yaw, 0);
+            placer.PointerDrag();
+            Require(placer.PreviewCount == 0 && placer.PreviewCost == 0, "invalid start cannot drag into a valid site");
             placer.PointerEnd();
             Require(placer.LastPlacementResult == EquipmentPlacementApplication.Result.MissingExtractionSource &&
                 placer.LastPlacedCount == 0 && wallet.Current.Balance == 100 && grid.GetCell(testX, testZ) == strip,
@@ -138,7 +153,7 @@ public static class EquipmentPlacementAssertions
             var source = (ResourceCellAdapter)grid.GetCell(testX, testZ-1);
             placer.transform.rotation = Quaternion.Euler(0, 180, 0);
             placer.SelectGrid(strip.gameObject); placer.PointerBegin(); placer.PointerDrag();
-            Require(placer.PreviewCount == 1, "source is valid before the reservation");
+            Require(placer.PreviewCount == 1 && !previewBase.HasPropertyBlock(), "valid source restores the original base");
             void DisableSourceOnExpense(CurrencyWalletApplication.Snapshot snapshot)
             {
                 if (snapshot.ReservedExpense > 0) source.enabled = false;
@@ -151,10 +166,11 @@ public static class EquipmentPlacementAssertions
                 grid.GetCell(testX, testZ) == strip, "source lost during reservation rolls back the payment");
 
             var skipped = grid.GetCell(testX+1, testZ);
-            placer.SelectGrid(skipped.gameObject); placer.PointerBegin();
-            placer.SelectGrid(strip.gameObject); placer.PointerDrag();
+            placer.SelectGrid(strip.gameObject); placer.PointerBegin();
+            placer.SelectGrid(skipped.gameObject); placer.PointerDrag();
             Require(placer.PreviewCount == 1 && placer.PreviewCost == 20 && placer.PlacementNotice.Contains("採取元"),
                 "mixed drag quotes only the extractor with a matching source");
+            placer.SelectGrid(strip.gameObject);
             placer.PointerEnd();
             Require(wallet.Current.Balance == 80 && placer.LastPlacedCount == 1 && placer.LastPlacementCost == 20,
                 "only the extractor with a source is charged");

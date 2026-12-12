@@ -35,6 +35,9 @@ public class CellPlacerAdapter : MonoBehaviour
     private bool _placing;
     private bool _placementEnabled, _dragging, _overlap;
     private bool _missingExtractionSource;
+    private Renderer _blockedBase;
+    private MaterialPropertyBlock _blockedTint;
+    internal float RejectionTime { get; private set; } = float.NegativeInfinity;
     private const string MissingExtractionSourceNotice = "採取元がありません";
     private string _placementNotice = "";
     public string PlacementNotice => _overlap ? "既存セルと重なっています" :
@@ -167,6 +170,28 @@ public class CellPlacerAdapter : MonoBehaviour
     {
         _missingExtractionSource = _placeholderCell != null && _placeholderCell.activeInHierarchy &&
             UpdateExtractionPreview(_placeholderCell, _selectedCell, transform.rotation);
+        if (_cachedCell is not ExtractorCellAdapter || _selectedCell == null ||
+            !_placeholderCell.activeInHierarchy)
+        {
+            RejectionTime = float.NegativeInfinity;
+            return;
+        }
+        _overlap = _selectedCell is not EmptyCellAdapter;
+        // 回転や採取元の変化で古い警告が残らないよう、現在の判定を優先する。
+        if (_placementNotice is MissingExtractionSourceNotice or "既存セルと重なっています") _placementNotice = "";
+        if (!_missingExtractionSource && !_overlap)
+        {
+            RejectionTime = float.NegativeInfinity;
+            if (_blockedBase != null) _blockedBase.SetPropertyBlock(null);
+            _blockedBase = null;
+            return;
+        }
+        if (_blockedBase != null) return;
+        // 共有マテリアルや採取方向の矢印には触れず、土台だけを着色する。
+        _blockedBase = _placeholderCell.transform.Find("Model").GetComponent<Renderer>();
+        _blockedTint ??= new MaterialPropertyBlock();
+        _blockedTint.SetColor("_BaseColor", PlacementPortPreviewAdapter.ObstructionColor);
+        _blockedBase.SetPropertyBlock(_blockedTint);
     }
 
     private bool UpdateExtractionPreview(GameObject preview, CellBaseAdapter anchor, Quaternion rotation)
@@ -192,6 +217,20 @@ public class CellPlacerAdapter : MonoBehaviour
         if (_clearingMode && !ClearingAvailable) return;
         _placementNotice = "";
         _idlePreviewSuppressed = false;
+        if (_cachedCell is ExtractorCellAdapter)
+        {
+            UpdateIdlePreviewVisibility();
+            if (_missingExtractionSource || _overlap)
+            {
+                // 押したまま有効なマスへ移っても、この入力では設置しない。
+                RejectionTime = Time.unscaledTime;
+                LastPlacedCount = 0;
+                LastPlacementCost = 0;
+                LastPlacementResult = _overlap ? EquipmentPlacementApplication.Result.InvalidTarget :
+                    EquipmentPlacementApplication.Result.MissingExtractionSource;
+                return;
+            }
+        }
         _dragging = true;
         UpdateIdlePreviewVisibility();
         _missingExtractionSource = false;
@@ -249,6 +288,7 @@ public class CellPlacerAdapter : MonoBehaviour
             _selectedCoordinate = new Vector3Int(cellBase.XIndex, 0, cellBase.ZIndex);
         if (previousCoordinate != _selectedCoordinate)
         {
+            RejectionTime = float.NegativeInfinity;
             _idlePreviewSuppressed = false;
             if (_placementNotice == MissingExtractionSourceNotice) _placementNotice = "";
         }
@@ -673,6 +713,8 @@ public class CellPlacerAdapter : MonoBehaviour
             _clearingMode = false;
             _placementNotice = "";
             _selectedType = cellType; _idlePreviewKind = cellType;
+            _blockedBase = null;
+            RejectionTime = float.NegativeInfinity;
             _idlePreviewSuppressed = false;
 
             if (_placeholderCell != null) _placeholderCell.SetActive(false);

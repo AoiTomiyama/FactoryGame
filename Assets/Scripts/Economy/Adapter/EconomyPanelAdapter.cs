@@ -260,7 +260,7 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
         if (_placer == null || !_operation.Bar.gameObject.activeInHierarchy) return;
         var text = _placer.PreviewText.Replace(_placer.SelectedType.ToString(), SelectButtonBuilderAdapter.PlacementLabel(_placer.SelectedType));
         PlacementText = _operation.RenderPlacementQuote(text, _placer.PlacementNotice, _placer.PreviewMaterialCosts(),
-            _placer.ConstructionStock, layout.Resources, layout.TextRow, _hasRecipe, _openRecipe);
+            _placer.ConstructionStock, layout.Resources, layout.TextRow, _hasRecipe, _openRecipe, _placer.RejectionTime);
     }
     private void LateUpdate()
     {

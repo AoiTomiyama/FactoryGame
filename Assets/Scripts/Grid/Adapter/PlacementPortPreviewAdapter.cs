@@ -8,7 +8,7 @@ internal sealed class PlacementPortPreviewAdapter
     private static readonly Color InputColor = new(.08f, .75f, 1f);
     private static readonly Color OutputColor = new(1f, .49f, .08f);
     private static readonly Color FootprintColor = new(.92f, .92f, .86f);
-    private static readonly Color ObstructionColor = new(1f, .29f, .21f);
+    internal static readonly Color ObstructionColor = new(1f, .29f, .21f);
     private readonly List<(MeshFilter Filter, MeshRenderer Renderer)> _markers = new();
     private readonly MaterialPropertyBlock _properties = new();
     private readonly Transform _parent;

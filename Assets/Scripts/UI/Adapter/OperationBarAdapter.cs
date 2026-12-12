@@ -37,8 +37,12 @@ public sealed class OperationBarAdapter : MonoBehaviour
 
     internal string RenderPlacementQuote(string heading, string notice, IReadOnlyList<ResourceCostDomain> costs,
         ConstructionStockApplication stock, ResourceDefinition resources, Text rowPrefab,
-        Func<ResourceTypeDomain, bool> hasRecipe, Action<ResourceTypeDomain> open)
+        Func<ResourceTypeDomain, bool> hasRecipe, Action<ResourceTypeDomain> open, float rejectionTime)
     {
+        // 見積もりを読み続けられるよう、理由の行だけを短く2回強調する。
+        var elapsed = Time.unscaledTime - rejectionTime;
+        if (notice.Length > 0 && (elapsed < .16f || elapsed >= .28f && elapsed < .44f))
+            notice = $"<color=#FF5447>{notice}</color>";
         var text = string.IsNullOrEmpty(notice) ? heading : heading + "\n" + notice;
         placementInfo.alignment = costs.Count > 0 ? TextAnchor.UpperLeft : TextAnchor.MiddleLeft;
         if (placementInfo.text != text) placementInfo.text = text;
