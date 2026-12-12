@@ -525,6 +525,8 @@ public sealed class AutomaticConveyorPlacementPlayModeTests : FactoryPlayModeSco
             .Where(child => child.gameObject.activeSelf && child.name.StartsWith("PlacementPort")).ToArray();
         Assert.That(markers.Count(marker => marker.name == "PlacementPortInput"), Is.EqualTo(2));
         Assert.That(markers.Count(marker => marker.name == "PlacementPortOutput"), Is.EqualTo(1));
+        Assert.That(markers.All(marker => Mathf.Approximately(marker.position.y, 1.95f)));
+        Assert.That(Footprint().All(marker => Mathf.Approximately(marker.position.y, .56f)));
         var previewEdges = markers.Select(marker => new Vector2(marker.position.x, marker.position.z)).ToArray();
         var occupied = origin + sockets[0];
         placer.SelectGrid(grid.GetCell(occupied.x, occupied.z).gameObject);
@@ -687,6 +689,8 @@ public sealed class AutomaticConveyorPlacementPlayModeTests : FactoryPlayModeSco
         await UniTask.DelayFrame(2);
         var intake = PortMarkers().Single();
         Assert.That(intake.name, Is.EqualTo("PlacementPortInput"));
+        Assert.That(intake.position.y, Is.GreaterThan(preview.GetComponentsInChildren<MeshRenderer>()
+            .Max(renderer => renderer.bounds.max.y)), "the connection arrow clears the export belt and its double arrows");
         Assert.That(intake.position.z, Is.EqualTo(z + .5f).Within(.001f));
         Assert.That(intake.forward, Is.EqualTo(Vector3.forward));
         Assert.That(intake.GetComponent<MeshRenderer>().sharedMaterial.shader.name, Does.Contain("Unlit"));

@@ -59,7 +59,8 @@ internal sealed class PlacementPortPreviewAdapter
             var neighborHasRoute = neighbor is CrossingCellAdapter crossing && crossing.LocalRoute.Inputs != 0;
             var input = CanTransfer(neighbor, remote, remoteUse, template, port, use, crossingHasRoute);
             var output = CanTransfer(template, port, use, neighbor, remote, remoteUse, neighborHasRoute);
-            var edge = (Vector3)position + (Vector3)facing * .5f + Vector3.up * .58f;
+            // 搬出路の二重矢印より上に接続方向を示し、ベルトに隠れないようにする。
+            var edge = (Vector3)position + (Vector3)facing * .5f + Vector3.up * 1.95f;
             var side = input && output ? Vector3.Cross(Vector3.up, facing) * .19f : Vector3.zero;
             if (!input && !output) continue;
             _arrow ??= CreateArrow();
