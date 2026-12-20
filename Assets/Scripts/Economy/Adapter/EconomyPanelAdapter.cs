@@ -223,14 +223,19 @@ public sealed class EconomyPanelAdapter : MonoBehaviour
         _summaryView.RenderWallet(current);
         if (_selected is ConstructionDepotCellAdapter depot)
         {
-            _equipmentPresenter.Refresh(_selected);
             layout.EquipmentText.GetComponent<LayoutElement>().minHeight = _equipmentTextMinHeight;
+            _equipmentView.Heading.gameObject.SetActive(true);
+            _equipmentView.Heading.text = _selectedActive ? "建設資材庫" : "建設資材庫\n停止中";
             _equipmentView.UpgradeRoot.gameObject.SetActive(true);
             _equipmentView.UpgradeButton.gameObject.SetActive(false);
-            var items = layout.Resources.GetAllResources().Where(r => depot.Stock.Stored(r.ResourceTypeDomain) > 0)
-                .Select(r => $"{r.ResourceName}　{depot.Stock.Stored(r.ResourceTypeDomain)}");
-            _equipmentView.EquipmentText = items.Any() ? string.Join("\n", items) : "在庫なし";
+            _equipmentView.UpgradeButton.interactable = false;
+            string[] items = layout.Resources.GetAllResources()
+                .Where(r => depot.Stock.Stored(r.ResourceTypeDomain) > 0)
+                .Select(r => $"{r.ResourceName}　{depot.Stock.Stored(r.ResourceTypeDomain)}")
+                .ToArray();
+            _equipmentView.EquipmentText = items.Length > 0 ? string.Join("\n", items) : "在庫なし";
             _equipmentView.Feedback = "";
+            _equipmentView.UpdateLayout();
         }
         else if (_selected is SingularityCellAdapter)
         {

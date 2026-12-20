@@ -170,6 +170,7 @@ public sealed class ConstructionGameplayPlayModeTests : FactoryPlayModeScope
             ((RectTransform)canvas.transform).sizeDelta=new Vector2(size.x*720/size.y,720);
             placer.SetSelectedCellType(CellTypeDomain.AdvancedCrafter); await UniTask.DelayFrame(5); Canvas.ForceUpdateCanvases();
             Assert.That(panel.PlacementText,Does.Contain("板材").And.Contain("鉄インゴット"));
+            Assert.That(layout.EquipmentText.rectTransform.rect.height,Is.GreaterThanOrEqualTo(layout.EquipmentText.preferredHeight));
             Assert.That(layout.EquipmentText.preferredHeight,Is.LessThanOrEqualTo(layout.EquipmentText.rectTransform.rect.height+1));
             Assert.That(panel.EquipmentText,Does.Contain("機械部品").And.Contain("1234567890")); Assert.That(panel.UpgradeInteractable,Is.False);
             view.StatusScroll.verticalNormalizedPosition=0; await UniTask.DelayFrame(3); Canvas.ForceUpdateCanvases();

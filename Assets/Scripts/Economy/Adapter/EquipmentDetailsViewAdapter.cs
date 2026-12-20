@@ -19,8 +19,13 @@ public sealed class EquipmentDetailsViewAdapter
         // 状態行が増えても見出しと強化操作の順を保つ。
         Heading.transform.SetAsFirstSibling();
         _group.transform.SetAsLastSibling();
-        foreach (var text in new[] { Heading, _equipment, _feedback })
-            text.GetComponent<LayoutElement>().preferredHeight = Mathf.Max(text.GetComponent<LayoutElement>().minHeight, text.preferredHeight);
+        foreach (Text text in new[] { Heading, _equipment, _feedback })
+        {
+            LayoutElement element = text.GetComponent<LayoutElement>();
+            // Truncate設定のTextがCanvas倍率丸めで最終行を欠けさせないよう切り上げ余裕を加える。
+            float contentHeight = text.preferredHeight > 0f ? Mathf.Ceil(text.preferredHeight) + 2f : 0f;
+            element.preferredHeight = Mathf.Max(element.minHeight, contentHeight);
+        }
         if (!_group.activeSelf || !UpgradeButton.gameObject.activeSelf) return;
         // 説明領域を残りの高さまで伸ばし、購入操作を詳細枠の下段へ揃える。
         // 長文は自然な高さを優先し、既存のスクロールで末尾へ到達できるようにする。
