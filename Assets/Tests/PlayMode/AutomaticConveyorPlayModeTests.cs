@@ -533,8 +533,49 @@ public sealed class AutomaticConveyorPlacementPlayModeTests : FactoryPlayModeSco
         await UniTask.DelayFrame(2);
         Assert.That(Footprint().Any(marker => marker.name == "PlacementFootprintBlocked" &&
             Mathf.RoundToInt(marker.position.x) == occupied.x && Mathf.RoundToInt(marker.position.z) == occupied.z));
+        Assert.That(placer.PlacementNotice, Does.Contain("既存セル"));
+        GameObject placeholder = (GameObject)typeof(CellPlacerAdapter).GetField("_placeholderCell",
+            BindingFlags.Instance | BindingFlags.NonPublic).GetValue(placer);
+        Renderer previewBase = placeholder.transform.Find("Model").GetComponent<Renderer>();
+        Assert.That(previewBase.HasPropertyBlock(), Is.True);
+        MaterialPropertyBlock tint = new();
+        previewBase.GetPropertyBlock(tint);
+        Color red = tint.GetColor("_BaseColor");
+        Assert.That(red.r > red.g && red.r > red.b, Is.True, "overlapping multiblock base is red");
+        OperationBarAdapter operation = TestScenes.Find<OperationBarAdapter>();
+        operation.SetPlacementActive(true);
+        placer.PointerBegin();
+        placer.PointerDrag();
+        await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+        Assert.That(operation.PlacementInfo.text, Does.EndWith("\n<color=#FF5447>既存セルと重なっています</color>"));
+        await UniTask.Delay(480, ignoreTimeScale: true);
+        await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+        Assert.That(operation.PlacementInfo.text, Does.EndWith("\n既存セルと重なっています"));
+        placer.SelectGrid(cell.gameObject);
+        placer.PointerDrag();
+        placer.PointerEnd();
+        Assert.That(placer.LastPlacedCount, Is.Zero);
+        Assert.That(placer.LastPlacementResult, Is.EqualTo(EquipmentPlacementApplication.Result.InvalidTarget));
+        Assert.That(grid.GetCell(origin.x, origin.z), Is.SameAs(cell));
+        await UniTask.DelayFrame(2);
+        Assert.That(previewBase.HasPropertyBlock(), Is.False, "valid multiblock site restores the base color");
+
+        Vector3Int partialAnchor = new(origin.x + 1, 0, origin.z);
+        if (grid.IsWithinBounds(partialAnchor.x, partialAnchor.z) &&
+            grid.GetCell(partialAnchor.x, partialAnchor.z) is EmptyCellAdapter partialEmpty &&
+            template.Footprint.Coordinates(partialAnchor.x, partialAnchor.z, 1)
+                .Any(p => !grid.IsWithinBounds(p.x, p.z) || grid.GetCell(p.x, p.z) is not EmptyCellAdapter))
+        {
+            placer.SelectGrid(partialEmpty.gameObject);
+            await UniTask.DelayFrame(2);
+            Assert.That(placer.PlacementNotice, Does.Contain("既存セル"));
+            Assert.That(previewBase.HasPropertyBlock(), Is.True, "empty anchor with overlapping footprint still tints red");
+            Assert.That(Footprint().Any(marker => marker.name == "PlacementFootprintBlocked"), Is.True);
+        }
+
         placer.SelectGrid(cell.gameObject);
         await UniTask.DelayFrame(2);
+        Assert.That(previewBase.HasPropertyBlock(), Is.False);
 
         placer.SetPlacementEnabled(false);
         Assert.That(markers.All(marker => !marker.gameObject.activeSelf) && Footprint().Length == 0);

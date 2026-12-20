@@ -9,6 +9,7 @@ internal sealed class PlacementPortPreviewAdapter
     private static readonly Color OutputColor = new(1f, .49f, .08f);
     private static readonly Color FootprintColor = new(.92f, .92f, .86f);
     internal static readonly Color ObstructionColor = new(1f, .29f, .21f);
+    private static readonly Color BlockedFootprintColor = new(.52f, .04f, .04f);
     private readonly List<(MeshFilter Filter, MeshRenderer Renderer)> _markers = new();
     private readonly MaterialPropertyBlock _properties = new();
     private readonly Transform _parent;
@@ -29,7 +30,7 @@ internal sealed class PlacementPortPreviewAdapter
         foreach (var (x, z) in shape.Coordinates(anchor.x, anchor.z, quarterTurns))
         {
             var blocked = !grid.IsWithinBounds(x, z) || grid.GetCell(x, z) is not EmptyCellAdapter;
-            Draw(new Vector3(x, .56f, z), Quaternion.identity, blocked ? ObstructionColor : FootprintColor,
+            Draw(new Vector3(x, .56f, z), Quaternion.identity, blocked ? BlockedFootprintColor : FootprintColor,
                 blocked ? "PlacementFootprintBlocked" : "PlacementFootprint", _outline);
         }
     }

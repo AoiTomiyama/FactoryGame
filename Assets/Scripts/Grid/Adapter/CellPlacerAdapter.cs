@@ -166,30 +166,54 @@ public class CellPlacerAdapter : MonoBehaviour
         _portPreview?.End();
     }
 
+    private bool ValidatesIdleBlock()
+    {
+        return _cachedCell is ExtractorCellAdapter ||
+            (_cachedCell is not null and not EmptyCellAdapter && _cachedCell.Footprint.Area > 1);
+    }
+
     private void UpdateIdleExtractionSource()
     {
-        _missingExtractionSource = _placeholderCell != null && _placeholderCell.activeInHierarchy &&
+        bool idleVisible = _placeholderCell != null && _placeholderCell.activeInHierarchy;
+        _missingExtractionSource = idleVisible &&
             UpdateExtractionPreview(_placeholderCell, _selectedCell, transform.rotation);
-        if (_cachedCell is not ExtractorCellAdapter || _selectedCell == null ||
-            !_placeholderCell.activeInHierarchy)
+        if (!ValidatesIdleBlock() || _selectedCell == null || !idleVisible)
         {
+            if (!idleVisible && !_dragging)
+            {
+                _overlap = false;
+            }
             RejectionTime = float.NegativeInfinity;
             return;
         }
-        _overlap = _selectedCell is not EmptyCellAdapter;
+        _overlap = !CanPlaceAt(_selectedCoordinate.x, _selectedCoordinate.z);
         // 回転や採取元の変化で古い警告が残らないよう、現在の判定を優先する。
-        if (_placementNotice is MissingExtractionSourceNotice or "既存セルと重なっています") _placementNotice = "";
+        if (_placementNotice is MissingExtractionSourceNotice or "既存セルと重なっています")
+        {
+            _placementNotice = "";
+        }
         if (!_missingExtractionSource && !_overlap)
         {
             RejectionTime = float.NegativeInfinity;
-            if (_blockedBase != null) _blockedBase.SetPropertyBlock(null);
+            if (_blockedBase != null)
+            {
+                _blockedBase.SetPropertyBlock(null);
+            }
             _blockedBase = null;
             return;
         }
-        if (_blockedBase != null) return;
+        if (_blockedBase != null)
+        {
+            return;
+        }
         // 共有マテリアルや採取方向の矢印には触れず、土台だけを着色する。
-        _blockedBase = _placeholderCell.transform.Find("Model").GetComponent<Renderer>();
-        _blockedTint ??= new MaterialPropertyBlock();
+        Transform model = _placeholderCell.transform.Find("Model");
+        if (model == null || !model.TryGetComponent(out Renderer baseRenderer))
+        {
+            return;
+        }
+        _blockedBase = baseRenderer;
+        _blockedTint ??= new();
         _blockedTint.SetColor("_BaseColor", PlacementPortPreviewAdapter.ObstructionColor);
         _blockedBase.SetPropertyBlock(_blockedTint);
     }
@@ -217,7 +241,7 @@ public class CellPlacerAdapter : MonoBehaviour
         if (_clearingMode && !ClearingAvailable) return;
         _placementNotice = "";
         _idlePreviewSuppressed = false;
-        if (_cachedCell is ExtractorCellAdapter)
+        if (ValidatesIdleBlock())
         {
             UpdateIdlePreviewVisibility();
             if (_missingExtractionSource || _overlap)
@@ -545,7 +569,11 @@ public class CellPlacerAdapter : MonoBehaviour
 
     private bool CanPlaceAt(int x, int z)
     {
-        var grid = GridFieldDatabaseAdapter.Instance;
+        GridFieldDatabaseAdapter grid = GridFieldDatabaseAdapter.Instance;
+        if (grid == null)
+        {
+            return false;
+        }
         return _cachedCell.Footprint.Coordinates(x, z, Mathf.RoundToInt(transform.eulerAngles.y / 90f))
             .All(p => grid.IsWithinBounds(p.x, p.z) && grid.GetCell(p.x, p.z) is EmptyCellAdapter);
     }
