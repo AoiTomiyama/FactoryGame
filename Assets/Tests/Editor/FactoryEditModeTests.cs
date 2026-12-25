@@ -1,6 +1,13 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
 using UnityEngine.TestTools;
 
 [TestFixture, Category("TestInfrastructure")]
@@ -179,5 +186,79 @@ public sealed class HudEditorTests : FactoryEditModeScope
     {
         HudPrefabAssertions.Prepare(); yield return null; yield return null;
         HudPrefabAssertions.VerifyEditModeColors();
+    }
+}
+
+[TestFixture, Category("Resources")]
+public sealed class MaterialAssetTests
+{
+    private static readonly Regex EmptyYamlFieldPattern = new(@"^\s*(m_LockedProperties|m_Name|m_EditorClassIdentifier):$", RegexOptions.Compiled);
+    private static readonly Regex SavedColorPattern = new(
+        @"^\s*-\s+_Color:\s*\{r:\s*([^,]+),\s*g:\s*([^,]+),\s*b:\s*([^,]+),\s*a:\s*([^}]+)\}\s*$",
+        RegexOptions.Compiled);
+
+    [Test]
+    public void SavedMaterialsMatchUnityNormalizedColorAndYaml()
+    {
+        List<string> paths = AssetDatabase.FindAssets("t:Material", new[] { "Assets/Materials" })
+            .Select(AssetDatabase.GUIDToAssetPath)
+            .Concat(new[]
+            {
+                "Assets/Resources/PlacementPortMarker.mat",
+                "Assets/Scripts/ScriptableObject/Singularity.mat"
+            })
+            .Where(path => path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.That(paths.Count, Is.GreaterThan(0));
+        List<string> issues = new();
+
+        foreach (string path in paths)
+        {
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                issues.Add($"{path}: マテリアルを読み込めません");
+                continue;
+            }
+
+            string[] lines = File.ReadAllLines(path);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (EmptyYamlFieldPattern.IsMatch(lines[i]))
+                {
+                    issues.Add($"{path}:{i + 1}: Unity標準の末尾スペースが欠けています ({lines[i]})");
+                }
+            }
+
+            if (material.HasProperty("_Color") && material.HasProperty("_BaseColor"))
+            {
+                Match colorMatch = lines.Select(line => SavedColorPattern.Match(line)).FirstOrDefault(match => match.Success);
+                if (colorMatch == null)
+                {
+                    issues.Add($"{path}: YAMLに_Color行が見つかりません");
+                    continue;
+                }
+
+                Color savedYaml = new(
+                    float.Parse(colorMatch.Groups[1].Value, CultureInfo.InvariantCulture),
+                    float.Parse(colorMatch.Groups[2].Value, CultureInfo.InvariantCulture),
+                    float.Parse(colorMatch.Groups[3].Value, CultureInfo.InvariantCulture),
+                    float.Parse(colorMatch.Groups[4].Value, CultureInfo.InvariantCulture));
+                // BaseShaderGUI.SetMaterialKeywords が _BaseColor の GetColor 結果を _Color へ書き出すため、1往復丸め後の値と照合する。
+                Color expected = material.GetColor("_BaseColor");
+                if (BitConverter.SingleToInt32Bits(savedYaml.r) != BitConverter.SingleToInt32Bits(expected.r) ||
+                    BitConverter.SingleToInt32Bits(savedYaml.g) != BitConverter.SingleToInt32Bits(expected.g) ||
+                    BitConverter.SingleToInt32Bits(savedYaml.b) != BitConverter.SingleToInt32Bits(expected.b) ||
+                    BitConverter.SingleToInt32Bits(savedYaml.a) != BitConverter.SingleToInt32Bits(expected.a))
+                {
+                    issues.Add($"{path}: YAMLの_Colorが_BaseColor同期値と不一致です (saved={savedYaml:R}, expected={expected:R})");
+                }
+            }
+        }
+
+        Assert.That(issues, Is.Empty, string.Join("\n", issues));
     }
 }
